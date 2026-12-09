@@ -1,14 +1,16 @@
-const navItems = document.querySelectorAll('.nav-item');
-const sections = document.querySelectorAll('.content');
-const pageTitle = document.getElementById('pageTitle');
-const sidebar = document.getElementById('sidebar');
-const titles = {overview:'نمای کلی',servers:'سرورها',activity:'گزارش فعالیت',settings:'تنظیمات'};
-function showPage(name){
-  sections.forEach(section=>section.classList.toggle('hidden',section.id!==name));
-  navItems.forEach(item=>item.classList.toggle('active',item.dataset.page===name));
-  pageTitle.textContent=titles[name]||titles.overview;
-  sidebar.classList.remove('open');
-}
-navItems.forEach(item=>item.addEventListener('click',()=>showPage(item.dataset.page)));
-document.querySelectorAll('[data-goto]').forEach(link=>link.addEventListener('click',event=>{event.preventDefault();showPage(link.dataset.goto)}));
-document.getElementById('menuToggle').addEventListener('click',()=>sidebar.classList.toggle('open'));
+const navItems=document.querySelectorAll('.nav-item'),sections=document.querySelectorAll('.content'),pageTitle=document.getElementById('pageTitle'),sidebar=document.getElementById('sidebar'),authOverlay=document.getElementById('authOverlay'),$=id=>document.getElementById(id);
+const titles={overview:'نمای کلی',servers:'سرورها',activity:'گزارش فعالیت',settings:'تنظیمات'};
+async function api(path,options={}){const response=await fetch('/api'+path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const body=await response.json().catch(()=>({detail:'پاسخ نامعتبر از سرور'}));if(!response.ok)throw new Error(body.detail||'خطای ارتباط با سرور');return body;}
+function msg(id,value){const el=$(id);if(el)el.textContent=value;}
+function showPage(name){sections.forEach(s=>s.classList.toggle('hidden',s.id!==name));navItems.forEach(n=>n.classList.toggle('active',n.dataset.page===name));pageTitle.textContent=titles[name]||titles.overview;sidebar.classList.remove('open');if(name==='activity')loadActivity();if(name==='settings')loadSettings();}
+navItems.forEach(n=>n.addEventListener('click',()=>showPage(n.dataset.page)));document.querySelectorAll('[data-goto]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.goto);}));$('menuToggle').addEventListener('click',()=>sidebar.classList.toggle('open'));
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();msg('loginMessage','در حال بررسی...');try{await api('/login',{method:'POST',body:JSON.stringify({username:$('loginUsername').value,password:$('loginPassword').value})});$('loginPassword').value='';authOverlay.classList.add('hidden');await refreshDashboard();}catch(err){msg('loginMessage',err.message);}});
+function uptime(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+' روز ':'')+h+' ساعت '+m+' دقیقه';}
+async function loadMetrics(){const m=await api('/metrics');$('cpuValue').textContent=m.cpu_percent+'%';$('cpuMeter').style.width=m.cpu_percent+'%';$('ramValue').innerHTML=m.memory_used_gb+' <em>GB</em>';$('ramMeter').style.width=m.memory_percent+'%';$('diskValue').textContent=m.disk_percent+'%';$('diskMeter').style.width=m.disk_percent+'%';$('ramDetail').textContent=m.memory_used_gb+' از '+m.memory_total_gb+' GB';$('diskDetail').textContent=m.disk_used_gb+' از '+m.disk_total_gb+' GB';$('uptimeDetail').textContent=uptime(m.uptime_seconds);$('hostChecked').textContent='آخرین بررسی: '+new Date(m.checked_at).toLocaleString('fa-IR');$('hostStatus').textContent='● آنلاین';$('dataStatus').textContent='● داده زنده';}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function loadActivity(){try{const rows=await api('/activity');$('activityList').innerHTML=rows.length?rows.map(r=>'<div class="event"><span class="event-icon">◷</span><div><b>'+esc(r.action)+' — '+esc(r.detail)+'</b><small>'+esc(r.username||'system')+' · '+new Date(r.created_at).toLocaleString('fa-IR')+'</small></div></div>').join(''):'<div class="empty-note">هنوز فعالیتی ثبت نشده است.</div>';}catch(err){$('activityList').textContent=err.message;}}
+async function loadSettings(){try{const s=await api('/settings');$('settingName').value=s.panel_name||'Open X Panel';$('settingTimezone').value=s.timezone||'UTC';const v=await api('/version');$('apiVersion').textContent=v.current;}catch(err){msg('settingsMessage',err.message);}}
+$('settingsForm').addEventListener('submit',async e=>{e.preventDefault();msg('settingsMessage','در حال ذخیره...');try{await api('/settings',{method:'PUT',headers:{'X-Requested-With':'OpenXPanel'},body:JSON.stringify({panel_name:$('settingName').value,timezone:$('settingTimezone').value})});msg('settingsMessage','تنظیمات ذخیره شد.');loadActivity();}catch(err){msg('settingsMessage',err.message);}});
+async function refreshDashboard(){try{await loadMetrics();}catch(err){msg('dataStatus','● خطا در دریافت داده');}loadActivity();}
+async function checkSession(){try{await api('/me');authOverlay.classList.add('hidden');await refreshDashboard();}catch{authOverlay.classList.remove('hidden');}}
+checkSession();setInterval(()=>{if(authOverlay.classList.contains('hidden'))loadMetrics().catch(()=>{});},15000);
