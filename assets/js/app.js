@@ -13,4 +13,5 @@ async function loadSettings(){try{const s=await api('/settings');$('settingName'
 $('settingsForm').addEventListener('submit',async e=>{e.preventDefault();msg('settingsMessage','در حال ذخیره...');try{await api('/settings',{method:'PUT',headers:{'X-Requested-With':'OpenXPanel'},body:JSON.stringify({panel_name:$('settingName').value,timezone:$('settingTimezone').value})});msg('settingsMessage','تنظیمات ذخیره شد.');loadActivity();}catch(err){msg('settingsMessage',err.message);}});
 async function refreshDashboard(){try{await loadMetrics();}catch(err){msg('dataStatus','● خطا در دریافت داده');}loadActivity();}
 async function checkSession(){try{await api('/me');authOverlay.classList.add('hidden');await refreshDashboard();}catch{authOverlay.classList.remove('hidden');}}
+$('logoutButton').addEventListener('click',async()=>{try{await api('/logout',{method:'POST'});}catch{}authOverlay.classList.remove('hidden');showPage('overview');msg('loginMessage','از حساب خارج شدید.');});
 checkSession();setInterval(()=>{if(authOverlay.classList.contains('hidden'))loadMetrics().catch(()=>{});},15000);
