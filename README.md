@@ -1,22 +1,43 @@
 # Open X Panel
 
-A Persian, RTL server administration dashboard starter with a dark graphite and orange interface.
+داشبورد فارسی و راست‌چین برای مدیریت تنظیمات خود پنل و پایش فقط‌خواندنی منابع میزبان.
 
-## Current scope
+## امکانات نسخه 0.2.0
 
-This first version is a **non-operational UI prototype**. It demonstrates dashboard layout, navigation, server resource cards, activity log, and settings presentation using sample data only.
+- ورود مدیر با رمز عبور محیطی، هش PBKDF2 و نشست تصادفی HttpOnly.
+- محدودسازی تلاش‌های ورود در هر پردازه.
+- نمایش زنده CPU، RAM، فضای دیسک و زمان روشن‌بودن میزبان API.
+- ثبت رویدادهای ورود، خروج و تغییر تنظیمات در SQLite.
+- تنظیم نام پنل و منطقه زمانی.
+- نمایش نسخه API و راهنمای به‌روزرسانی دستی.
+- اجرای کانتینر با کاربر غیرریشه، فایل‌سیستم فقط‌خواندنی و بدون Linux capabilities.
 
-It does not create, distribute, modify, or revoke VPN accounts or configuration files, and it does not enforce network access, quotas, or expiry.
+## راه‌اندازی
 
-## Run locally
+1. روی سرور Docker و Docker Compose نصب باشد.
+2. مخزن را دریافت کنید و وارد پوشه پروژه شوید.
+3. از فایل `.env.example` یک فایل خصوصی به نام `.env` بسازید.
+4. `ADMIN_PASSWORD` را به رمز قوی با حداقل 14 نویسه و `SESSION_SECRET` را به مقدار تصادفی با حداقل 32 نویسه تغییر دهید.
+5. مقدار `ALLOWED_HOSTS` را فقط به دامنه واقعی پنل محدود کنید.
+6. در محیط دارای HTTPS مقدار `COOKIE_SECURE=true` باقی بماند.
+7. اجرا: `docker compose up -d --build`
+8. API به صورت پیش‌فرض فقط روی `127.0.0.1:8000` در دسترس است؛ آن را پشت reverse proxy دارای HTTPS قرار دهید و فایل `.env` را منتشر نکنید.
 
-Open `index.html` in a modern browser.
+برای آزمایش محلی، مقدار `COOKIE_SECURE=false` را فقط روی localhost تنظیم کنید. هرگز این گزینه را روی سرویس عمومی خاموش نکنید.
 
-## Project structure
+## ساختار
 
-- `index.html` — dashboard markup
-- `assets/css/style.css` — responsive styling
-- `assets/js/app.js` — navigation and demo interactions
+- `index.html` — داشبورد
+- `assets/` — ظاهر و تعاملات رابط
+- `backend/app.py` — API احراز هویت، تنظیمات، گزارش و مانیتورینگ فقط‌خواندنی
+- `docker-compose.yml` — اجرای API
+- `docs/SECURITY.md` — ملاحظات امنیتی
+
+## محدوده و محدودیت‌ها
+
+این پروژه ابزار عمومی پایش میزبان و مدیریت تنظیمات خودش است. هیچ فرمان شل اجرا نمی‌کند، سرویس شبکه را تغییر نمی‌دهد و حساب یا فایل پیکربندی VPN ایجاد/توزیع/لغو نمی‌کند. آمار سرور از همان میزبانی گرفته می‌شود که API روی آن اجرا شده است؛ این نسخه هنوز چندسروری یا چندمدیره نیست.
+
+این نسخه starter است و هنوز MFA، بازیابی رمز، مدیریت چند مدیر و rate-limit توزیع‌شده ندارد. پیش از انتشار عمومی، تنظیمات reverse proxy، TLS، محدودیت دسترسی شبکه و پشتیبان‌گیری باید بررسی شوند.
 
 ## License
 
