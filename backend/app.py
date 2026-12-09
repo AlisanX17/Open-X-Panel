@@ -113,7 +113,7 @@ def login(data: LoginInput, request: Request, response: Response):
     attempts = [t for t in _login_attempts.get(client, []) if now - t < 300]
     if len(attempts) >= 8:
         raise HTTPException(status_code=429, detail="تلاش‌های زیاد؛ چند دقیقه بعد دوباره امتحان کنید")
-    if not hmac.compare_digest(data.username, ADMIN_USERNAME) or not verify_password(data.password):
+    if not hmac.compare_digest(data.username.encode(), ADMIN_USERNAME.encode()) or not verify_password(data.password):
         attempts.append(now)
         _login_attempts[client] = attempts
         log_event(data.username[:64], "login_failed", "ورود ناموفق")
