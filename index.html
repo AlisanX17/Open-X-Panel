@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111214">
+  <title>Open X Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#"><span class="brand-mark">X</span><span>OPEN <b>X</b><small>PANEL</small></span></a>
+      <div class="side-label">منوی اصلی</div>
+      <button class="nav-item active" data-page="overview"><span>▦</span> نمای کلی</button>
+      <button class="nav-item" data-page="servers"><span>▣</span> سرورها</button>
+      <button class="nav-item" data-page="activity"><span>◷</span> گزارش فعالیت</button>
+      <div class="side-label">سیستم</div>
+      <button class="nav-item" data-page="settings"><span>⚙</span> تنظیمات</button>
+      <div class="sidebar-bottom"><span class="status-dot"></span><span>رابط نمایشی فعال است</span><small>نسخه 0.1.0</small></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-toggle" id="menuToggle" aria-label="باز کردن منو">☰</button>
+        <div><div class="eyebrow">پنل مدیریت</div><h1 id="pageTitle">نمای کلی</h1></div>
+        <div class="top-actions"><span class="env-pill"><i></i> حالت آزمایشی</span><div class="avatar">A</div></div>
+      </header>
+      <section class="content" id="overview">
+        <div class="welcome"><div><div class="eyebrow orange">OPEN X PANEL / DASHBOARD</div><h2>خوش اومدی 👋</h2><p>وضعیت کلی محیط مدیریتی را از اینجا مشاهده کن.</p></div><div class="welcome-symbol">X</div></div>
+        <div class="section-head"><div><h3>نمای کلی سیستم</h3><p>مقادیر زیر نمونه هستند و از سرور واقعی دریافت نمی‌شوند.</p></div><span class="updated">● داده نمایشی</span></div>
+        <div class="stats-grid">
+          <article class="stat-card"><div class="stat-top"><span>وضعیت سرویس</span><span class="stat-icon">◉</span></div><strong class="good">آماده‌به‌کار</strong><small>وضعیت نمونه رابط کاربری</small></article>
+          <article class="stat-card"><div class="stat-top"><span>مصرف CPU</span><span class="stat-icon">⌁</span></div><strong>24%</strong><div class="meter"><i style="width:24%"></i></div></article>
+          <article class="stat-card"><div class="stat-top"><span>مصرف RAM</span><span class="stat-icon">▤</span></div><strong>1.8 <em>GB</em></strong><div class="meter"><i style="width:46%"></i></div></article>
+          <article class="stat-card"><div class="stat-top"><span>فضای دیسک</span><span class="stat-icon">▱</span></div><strong>42 <em>%</em></strong><div class="meter"><i style="width:42%"></i></div></article>
+        </div>
+        <div class="lower-grid">
+          <article class="panel-card"><div class="card-heading"><div><h3>مشخصات محیط</h3><p>اطلاعات نمونه برای پیش‌نمایش</p></div><span class="tag">DEMO</span></div><div class="detail-row"><span>نام پروژه</span><b>Open X Panel</b></div><div class="detail-row"><span>نسخه رابط</span><b>0.1.0</b></div><div class="detail-row"><span>سیستم‌عامل</span><b>Ubuntu (نمونه)</b></div><div class="detail-row"><span>آخرین بررسی</span><b>—</b></div></article>
+          <article class="panel-card"><div class="card-heading"><div><h3>فعالیت‌های اخیر</h3><p>رویدادهای نمایشی</p></div><a href="#" data-goto="activity">مشاهده همه</a></div><div class="event"><span class="event-icon">✓</span><div><b>رابط کاربری بارگذاری شد</b><small>همین حالا</small></div></div><div class="event"><span class="event-icon">⚙</span><div><b>تنظیمات اولیه نمایش داده شد</b><small>امروز</small></div></div><div class="event"><span class="event-icon">◈</span><div><b>محیط در حالت آزمایشی است</b><small>امروز</small></div></div></article>
+        </div>
+        <div class="notice"><b>توجه:</b> این نسخه فقط پوسته و داده‌های نمونه دارد؛ هیچ تغییری روی سرویس‌ها یا تنظیمات شبکه انجام نمی‌دهد.</div>
+      </section>
+      <section class="content hidden" id="servers"><div class="page-card"><div class="section-head"><div><h3>سرورها</h3><p>نمایش اطلاعات نمونه؛ اتصال واقعی هنوز پیکربندی نشده است.</p></div><span class="tag">DEMO</span></div><div class="server-row"><div class="server-badge">⌘</div><div class="server-info"><b>سرور نمونه</b><small>host.example.invalid</small></div><span class="status-label">● آزمایشی</span></div><div class="empty-note">برای نمایش اطلاعات واقعی سیستم، در نسخه‌های بعدی می‌توان یک مانیتورینگ عمومی و فقط‌خواندنی اضافه کرد.</div></div></section>
+      <section class="content hidden" id="activity"><div class="page-card"><div class="section-head"><div><h3>گزارش فعالیت</h3><p>رویدادهای نمایشی این نسخه</p></div></div><div class="detail-row"><span>بارگذاری داشبورد</span><b>موفق</b></div><div class="detail-row"><span>بارگذاری فایل‌های استایل</span><b>موفق</b></div><div class="detail-row"><span>اتصال به سرور</span><b>انجام نشده</b></div></div></section>
+      <section class="content hidden" id="settings"><div class="page-card"><div class="section-head"><div><h3>تنظیمات</h3><p>تنظیمات ظاهری و اطلاعات پروژه</p></div></div><div class="detail-row"><span>نام پنل</span><b>Open X Panel</b></div><div class="detail-row"><span>زبان</span><b>فارسی</b></div><div class="detail-row"><span>چیدمان</span><b>راست‌چین</b></div><div class="detail-row"><span>پوسته</span><b>گرافیتی / نارنجی</b></div><div class="notice">اطلاعات حساس یا رمز عبور را در این نسخه وارد نکن؛ هنوز بخش احراز هویت پیاده‌سازی نشده است.</div></div></section>
+      <footer>OPEN X PANEL <span>ساخته‌شده برای مدیریت و پایش محیط</span></footer>
+    </main>
+  </div>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
