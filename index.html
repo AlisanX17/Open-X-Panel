@@ -3,53 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111214">
+  <meta name="theme-color" content="#09090a">
+  <meta name="robots" content="noindex,nofollow">
   <title>Open X Panel</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>try{var t=localStorage.getItem('openx-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-  <div class="shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#"><span class="brand-mark">X</span><span>OPEN <b>X</b><small>PANEL</small></span></a>
-      <div class="side-label">منوی اصلی</div>
-      <button class="nav-item active" data-page="overview"><span>▦</span> نمای کلی</button>
-      <button class="nav-item" data-page="servers"><span>▣</span> سرورها</button>
-      <button class="nav-item" data-page="activity"><span>◷</span> گزارش فعالیت</button>
-      <div class="side-label">سیستم</div>
-      <button class="nav-item" data-page="settings"><span>⚙</span> تنظیمات</button>
-      <div class="sidebar-bottom"><span class="status-dot"></span><span>رابط نمایشی فعال است</span><small>نسخه 0.1.0</small></div>
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar" id="sidebar" aria-label="منوی اصلی">
+      <a class="brand" href="#/dashboard"><span class="brand-mark" id="brandMark">X</span><span class="brand-text" id="brandName">Open X Panel</span></a>
+      <nav id="nav"></nav>
+      <div class="sidebar-bottom">
+        <div class="who"><span class="avatar" id="userAvatar">A</span><span><b id="userName">—</b><small id="userRole">—</small></span></div>
+        <button class="btn ghost small block" id="logoutButton" type="button" title="خروج از حساب"><span data-ic="logout"></span><span class="lbl">خروج از حساب</span></button>
+      </div>
     </aside>
+    <div class="scrim" id="scrim"></div>
     <main class="main">
       <header class="topbar">
-        <button class="menu-toggle" id="menuToggle" aria-label="باز کردن منو">☰</button>
-        <div><div class="eyebrow">پنل مدیریت</div><h1 id="pageTitle">نمای کلی</h1></div>
-        <div class="top-actions"><span class="env-pill"><i></i> متصل به API</span><button class="logout-btn" id="logoutButton" type="button">خروج</button><div class="avatar">A</div></div>
+        <button class="icon-btn" id="menuToggle" type="button" aria-label="باز و بسته کردن منو" aria-controls="sidebar" aria-expanded="false" title="منو"><span data-ic="menu"></span></button>
+        <div class="title-block"><div class="eyebrow">پنل مدیریت</div><h1 id="pageTitle">داشبورد</h1></div>
+        <span class="env-pill" id="envPill"><i></i> متصل به API</span>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="تغییر تم روشن و تیره" title="تغییر تم"><span data-ic="moon"></span></button>
       </header>
-      <section class="content" id="overview">
-        <div class="welcome"><div><div class="eyebrow orange">OPEN X PANEL / DASHBOARD</div><h2>خوش اومدی 👋</h2><p>وضعیت کلی محیط مدیریتی را از اینجا مشاهده کن.</p></div><div class="welcome-symbol">X</div></div>
-        <div class="section-head"><div><h3>نمای کلی سیستم</h3><p>اطلاعات زنده از میزبان اجرای API دریافت می‌شود.</p></div><span class="updated" id="dataStatus">● در انتظار اتصال</span></div>
-        <div class="stats-grid">
-          <article class="stat-card"><div class="stat-top"><span>وضعیت سرویس</span><span class="stat-icon">◉</span></div><strong class="good">آماده‌به‌کار</strong><small>وضعیت نمونه رابط کاربری</small></article>
-          <article class="stat-card"><div class="stat-top"><span>مصرف CPU</span><span class="stat-icon">⌁</span></div><strong id="cpuValue">—</strong><div class="meter"><i id="cpuMeter" style="width:0%"></i></div></article>
-          <article class="stat-card"><div class="stat-top"><span>مصرف RAM</span><span class="stat-icon">▤</span></div><strong id="ramValue">—</strong><div class="meter"><i id="ramMeter" style="width:0%"></i></div></article>
-          <article class="stat-card"><div class="stat-top"><span>فضای دیسک</span><span class="stat-icon">▱</span></div><strong id="diskValue">—</strong><div class="meter"><i id="diskMeter" style="width:0%"></i></div></article>
-        </div>
-        <div class="lower-grid">
-          <article class="panel-card"><div class="card-heading"><div><h3>مشخصات محیط</h3><p>اطلاعات نمونه برای پیش‌نمایش</p></div><span class="tag">DEMO</span></div><div class="detail-row"><span>نام پروژه</span><b>Open X Panel</b></div><div class="detail-row"><span>نسخه رابط</span><b>0.1.0</b></div><div class="detail-row"><span>سیستم‌عامل</span><b>Ubuntu (نمونه)</b></div><div class="detail-row"><span>آخرین بررسی</span><b>—</b></div></article>
-          <article class="panel-card"><div class="card-heading"><div><h3>فعالیت‌های اخیر</h3><p>رویدادهای نمایشی</p></div><a href="#" data-goto="activity">مشاهده همه</a></div><div class="event"><span class="event-icon">✓</span><div><b>رابط کاربری بارگذاری شد</b><small>همین حالا</small></div></div><div class="event"><span class="event-icon">⚙</span><div><b>تنظیمات اولیه نمایش داده شد</b><small>امروز</small></div></div><div class="event"><span class="event-icon">◈</span><div><b>محیط در حالت آزمایشی است</b><small>امروز</small></div></div></article>
-        </div>
-        <div class="notice"><b>امنیت:</b> این نسخه فقط وضعیت منابع سیستم را می‌خواند و هیچ فرمان مدیریتی روی سرویس‌ها اجرا نمی‌کند.</div>
-      </section>
-      <section class="content hidden" id="servers"><div class="page-card"><div class="section-head"><div><h3>میزبان فعلی</h3><p>آمار فقط‌خواندنی سیستم میزبان API</p></div><span class="tag">LIVE</span></div><div class="server-row"><div class="server-badge">⌘</div><div class="server-info"><b>میزبان اجرای پنل</b><small id="hostChecked">در انتظار داده</small></div><span class="status-label" id="hostStatus">● بررسی نشده</span></div><div class="detail-row"><span>حافظه مصرف‌شده</span><b id="ramDetail">—</b></div><div class="detail-row"><span>فضای دیسک مصرف‌شده</span><b id="diskDetail">—</b></div><div class="detail-row"><span>زمان روشن‌بودن</span><b id="uptimeDetail">—</b></div></div></section>
-      <section class="content hidden" id="activity"><div class="page-card"><div class="section-head"><div><h3>گزارش فعالیت</h3><p>رویدادهای ثبت‌شده در پایگاه داده محلی</p></div></div><div id="activityList"><div class="empty-note">برای مشاهده گزارش‌ها وارد شوید.</div></div></div></section>
-      <section class="content hidden" id="settings"><div class="page-card"><div class="section-head"><div><h3>تنظیمات</h3><p>تنظیمات مجاز خود پنل</p></div></div><form id="settingsForm" class="settings-form"><label>نام پنل<input id="settingName" maxlength="60" required></label><label>منطقه زمانی<input id="settingTimezone" maxlength="40" required></label><button class="primary-btn" type="submit">ذخیره تنظیمات</button><span id="settingsMessage" class="form-message"></span></form><div class="notice">اطلاعات ورود فقط از متغیرهای محیطی سرور خوانده می‌شود و در این صفحه ذخیره نمی‌شود.</div><div class="detail-row"><span>نسخه API</span><b id="apiVersion">—</b></div><div class="detail-row"><span>روش به‌روزرسانی</span><b>دستی پس از پشتیبان‌گیری</b></div></div></section>
-      <footer>OPEN X PANEL <span>ساخته‌شده برای مدیریت و پایش محیط</span></footer>
+      <section class="content" id="view" aria-live="polite"></section>
+      <footer><span id="footName">Open X Panel</span><span id="footVersion"></span></footer>
     </main>
   </div>
-  <div class="auth-overlay" id="authOverlay"><form class="auth-card" id="loginForm"><div class="brand-mark">X</div><h2>ورود مدیر</h2><p>برای دسترسی به داشبورد وارد شوید.</p><label>نام کاربری<input id="loginUsername" autocomplete="username" required></label><label>رمز عبور<input id="loginPassword" type="password" autocomplete="current-password" required></label><button class="primary-btn" type="submit">ورود امن</button><div id="loginMessage" class="form-message" role="status"></div></form></div>
+
+  <div class="auth-overlay" id="authOverlay">
+    <form class="auth-card" id="loginForm">
+      <div class="brand-mark" id="loginMark">X</div>
+      <h2 id="loginTitle">ورود مدیر</h2>
+      <p>برای دسترسی به پنل وارد شوید.</p>
+      <label>نام کاربری<input id="loginUsername" autocomplete="username" required dir="ltr" autofocus></label>
+      <label>رمز عبور<span class="pw"><input id="loginPassword" type="password" autocomplete="current-password" required dir="ltr"><button type="button" id="pwToggle" aria-label="نمایش رمز عبور" title="نمایش رمز عبور"><span data-ic="eye"></span></button></span></label>
+      <button class="btn primary block" type="submit"><span data-ic="lock"></span>ورود امن</button>
+      <div id="loginMessage" class="form-error" role="status"></div>
+    </form>
+  </div>
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <noscript><p style="padding:20px">برای استفاده از پنل، جاوااسکریپت باید فعال باشد.</p></noscript>
   <script src="assets/js/app.js"></script>
 </body>
 </html>
