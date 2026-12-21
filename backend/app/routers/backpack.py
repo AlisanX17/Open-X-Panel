@@ -79,7 +79,7 @@ class TunnelApply(BaseModel):
     @field_validator("preset")
     @classmethod
     def valid_preset(cls, value):
-        if value not in {"balance", "turbo", "aggressive"}:
+        if value not in {"balance", "turbo", "aggressive", "throughput"}:
             raise ValueError("پروفایل عملکرد معتبر نیست")
         return value
 
