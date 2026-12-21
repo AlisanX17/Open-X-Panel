@@ -161,7 +161,22 @@ install_packages(){
   fi
 
   systemctl enable --now docker nginx
-  docker compose version
+  systemctl is-active --quiet docker || die "Docker service did not start. Check: journalctl -u docker -n 80 --no-pager"
+  docker info >/dev/null 2>&1 || die "Docker daemon is not responding. Check: systemctl status docker"
+  docker compose version >/dev/null 2>&1 || die "Docker Compose is unavailable after installation."
+  nginx -t >/dev/null 2>&1 || die "Existing Nginx configuration has an error. No existing Nginx files were changed; inspect with: nginx -t"
+  info "OK: Docker daemon, Docker Compose, and existing Nginx configuration passed checks."
+}
+
+preflight_network(){
+  log "Checking external services before panel setup"
+  local code
+  curl -fsSIL --connect-timeout 8 --max-time 20 https://github.com/ >/dev/null || die "Cannot reach GitHub. Check server DNS, routing, or outbound HTTPS."
+  curl -fsSIL --connect-timeout 8 --max-time 20 https://raw.githubusercontent.com/ >/dev/null || die "Cannot reach raw.githubusercontent.com; installer files cannot be downloaded."
+  git ls-remote --exit-code --heads "$REPO" "$BRANCH" >/dev/null 2>&1 || die "Cannot read the Open-X-Panel branch from GitHub: $BRANCH"
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 8 --max-time 20 https://registry-1.docker.io/v2/ || true)"
+  [[ "$code" == "401" || "$code" == "200" ]] || die "Docker Hub is unreachable (HTTP ${code:-no response}); container images cannot be downloaded."
+  info "OK: GitHub, raw file hosting, repository branch, and Docker Hub are reachable."
 }
 
 install_application(){
@@ -261,9 +276,10 @@ main(){
   printf '  Guided setup with server, DNS, and HTTPS checks\n'
   bootstrap
   syscheck
+  install_packages
+  preflight_network
   ask_settings
   check_dns
-  install_packages
   install_application
   configure_web
   log "Final checks"
