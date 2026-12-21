@@ -111,7 +111,10 @@ async def call_node(node_id: int, op: str, body: dict | None = None):
         ) as conn:
             result = await conn.run(REMOTE_COMMAND, input=request, check=False, timeout=30)
         if result.exit_status != 0:
-            raise BackpackError("اجرای درخواست BackPack روی نود ناموفق بود؛ BackPack نصب بودن نود را بررسی کنید")
+            detail = (result.stderr or result.stdout or "").strip()
+            if "not found" in detail.lower() or "no such file" in detail.lower():
+                raise BackpackError("BackPack نصب نیست")
+            raise BackpackError("اجرای درخواست BackPack روی نود ناموفق بود: " + detail[-300:])
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
         if not lines:
             raise BackpackError("نود BackPack پاسخ خالی برگرداند")
