@@ -79,7 +79,7 @@ async def install_node(node_id: int) -> str:
         async with asyncssh.connect(
             node["host"], port=node["ssh_port"], username=node["ssh_username"],
             password=_decrypt(node["password_ciphertext"]), client_keys=[],
-            known_hosts=None, client_factory=lambda: pinned,
+            known_hosts=[], client_factory=lambda: pinned,
             connect_timeout=10, login_timeout=10,
         ) as conn:
             result = await conn.run(INSTALL_COMMAND, check=False, timeout=300)
