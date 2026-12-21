@@ -165,6 +165,21 @@ async def _run_remote(node_id: int, command: str, *, input_data: str | None = No
         raise BackpackError("ارتباط SSH امن با نود برقرار نشد یا اثرانگشت میزبان تغییر کرده است") from exc
 
 
+async def apply_setup_link(node_id: int, setup_link: str) -> str:
+    """Apply an Iran-generated official BackPack setup link on a managed Kharej node."""
+    if not isinstance(setup_link, str):
+        raise BackpackError("لینک راه‌اندازی معتبر نیست")
+    link = setup_link.strip()
+    if not link.startswith("backpack://") or len(link) > 4096 or any(ord(ch) < 32 or ord(ch) == 127 for ch in link):
+        raise BackpackError("لینک باید یک Setup Link معتبر backpack:// باشد")
+    command = "backpack link apply " + shlex.quote(link)
+    return await _run_remote(node_id, command, timeout=180)
+
+
+def apply_setup_link_sync(node_id: int, setup_link: str) -> str:
+    return asyncio.run(apply_setup_link(node_id, setup_link))
+
+
 async def run_agent_rpc(node_id: int, method: str, path: str, body: dict | None = None, timeout: int = 60):
     if method not in {"GET", "POST", "DELETE"}:
         raise BackpackError("Agent method is not allowed")
