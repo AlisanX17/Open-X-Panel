@@ -2,6 +2,7 @@ import unittest
 
 from starlette.requests import Request
 
+from app import config
 from app.routers.auth import _secure_cookie
 
 
@@ -21,6 +22,13 @@ def make_request(scheme: str) -> Request:
 
 
 class SecureCookieSchemeTests(unittest.TestCase):
+    def setUp(self):
+        self.previous_cookie_setting = config.COOKIE_SECURE
+        config.COOKIE_SECURE = True
+
+    def tearDown(self):
+        config.COOKIE_SECURE = self.previous_cookie_setting
+
     def test_cookie_is_secure_for_https(self):
         self.assertTrue(_secure_cookie(make_request("https")))
 
