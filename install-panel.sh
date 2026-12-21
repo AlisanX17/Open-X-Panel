@@ -85,7 +85,14 @@ ask_settings(){
   printf '\n  Panel configuration\n'
   read -r -p "  Panel domain (e.g. panel.example.com): " DOMAIN
   [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "Invalid domain."
-  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; installation stopped."
+  if [[ -e "$APP_DIR" ]]; then
+    [[ -d "$APP_DIR/.git" ]] || die "$APP_DIR exists but is not a Git checkout; it was left untouched."
+    local existing_remote existing_branch
+    existing_remote="$(git -C "$APP_DIR" remote get-url origin 2>/dev/null || true)"
+    existing_branch="$(git -C "$APP_DIR" branch --show-current 2>/dev/null || true)"
+    [[ "$existing_remote" == "$REPO" && "$existing_branch" == "$BRANCH" ]] || die "$APP_DIR is not the expected Open-X-Panel checkout/branch; it was left untouched."
+    info "Existing Open-X-Panel checkout detected; will resume without deleting or overwriting its files."
+  fi
   [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" ]] || die "Nginx configuration already exists; stopping to avoid overwriting it."
   [[ ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "Nginx site link already exists; stopping to protect other sites."
   if command -v nginx >/dev/null 2>&1 && nginx -T 2>/dev/null | grep -Fq "server_name $DOMAIN;"; then
@@ -228,9 +235,15 @@ validate_compose_config(){
 }
 
 install_application(){
-  log "Downloading application source"
-  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; stopping to protect existing installation data."
-  git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
+  log "Preparing application source"
+  if [[ ! -e "$APP_DIR" ]]; then
+    git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
+  else
+    [[ -d "$APP_DIR/.git" ]] || die "Existing application directory is not a Git checkout; no files were changed."
+    [[ "$(git -C "$APP_DIR" remote get-url origin 2>/dev/null || true)" == "$REPO" ]] || die "Existing checkout has a different Git remote; no files were changed."
+    [[ "$(git -C "$APP_DIR" branch --show-current 2>/dev/null || true)" == "$BRANCH" ]] || die "Existing checkout is on a different branch; no files were changed."
+    info "Reusing existing checkout. Local changes and .env will be preserved."
+  fi
   cd "$APP_DIR"
   [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf && -f uninstall-panel.sh ]] || die "Project structure is incomplete; required install or uninstall files are missing."
   install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances
