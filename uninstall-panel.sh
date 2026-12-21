@@ -14,53 +14,28 @@ echo "فایل‌های برنامه، .env، دیتابیس Docker volume و گ
 read -r -p "برای توقف و حذف تنظیمات وب، عبارت REMOVE-APP را وارد کنید: " CONFIRM
 [[ "$CONFIRM" == "REMOVE-APP" ]] || { echo "لغو شد."; exit 0; }
 
-cd "$APP_DIR"
-docker compose down --remove-orphans
-
-removed_nginx=false
 if [[ -L "$NGINX_LINK" ]] && [[ "$(readlink -f "$NGINX_LINK")" != "$(readlink -f "$NGINX_SITE")" ]]; then
   echo "پیوند Nginx به فایل دیگری اشاره می‌کند؛ برای جلوگیری از حذف تنظیم نامرتبط عملیات متوقف شد."
   exit 1
 fi
-
-if [[ -f "$NGINX_SITE" ]] && grep -q '^# Managed by Open X Panel installer
-  link_backup="$(mktemp)"
-  had_link=false
-  if [[ -L "$NGINX_LINK" ]]; then
-    cp -a "$NGINX_LINK" "$link_backup"
-    had_link=true
-  fi
-  cp -a "$NGINX_SITE" "$backup"
-  rm -f "$NGINX_LINK" "$NGINX_SITE"
-  if nginx -t; then
-    systemctl reload nginx
-    removed_nginx=true
-    rm -f "$backup" "$link_backup"
-  else
-    cp -a "$backup" "$NGINX_SITE"
-    if [[ "$had_link" == true ]]; then cp -a "$link_backup" "$NGINX_LINK"; fi
-    rm -f "$backup" "$link_backup"
-    echo "آزمون Nginx پس از حذف ناموفق بود؛ تنظیم قبلی Open X Panel بازیابی شد."
-    exit 1
-  fi
-else
-  echo "فایل Nginx با نشانگر این نصب پیدا نشد؛ هیچ تنظیم Nginx حذف نشد."
+if [[ -e "$NGINX_SITE" ]] && ! grep -q '^# Managed by Open X Panel installer$' "$NGINX_SITE"; then
+  echo "فایل Nginx نشانگر مالکیت این نصب را ندارد؛ برای امنیت دست‌نخورده باقی می‌ماند."
+  exit 1
 fi
 
-echo "کانتینرها متوقف شدند."
-if [[ "$removed_nginx" == true ]]; then echo "تنظیم Nginx متعلق به Open X Panel حذف شد."; fi
-echo "فایل‌های برنامه و .env در $APP_DIR باقی مانده‌اند."
-echo "Docker volume دیتابیس و گواهی TLS عمداً حذف نشده‌اند."
-echo "برای حذف کامل اطلاعات، ابتدا نسخه پشتیبان تهیه کنید؛ این اسکریپت volume یا گواهی را پاک نمی‌کند."
- "$NGINX_SITE"; then
+cd "$APP_DIR"
+docker compose down --remove-orphans
+
+removed_nginx=false
+if [[ -f "$NGINX_SITE" ]]; then
   backup="$(mktemp)"
   link_backup="$(mktemp)"
   had_link=false
+  cp -a "$NGINX_SITE" "$backup"
   if [[ -L "$NGINX_LINK" ]]; then
     cp -a "$NGINX_LINK" "$link_backup"
     had_link=true
   fi
-  cp -a "$NGINX_SITE" "$backup"
   rm -f "$NGINX_LINK" "$NGINX_SITE"
   if nginx -t; then
     systemctl reload nginx
@@ -70,15 +45,14 @@ echo "برای حذف کامل اطلاعات، ابتدا نسخه پشتیبا
     cp -a "$backup" "$NGINX_SITE"
     if [[ "$had_link" == true ]]; then cp -a "$link_backup" "$NGINX_LINK"; fi
     rm -f "$backup" "$link_backup"
-    echo "آزمون Nginx پس از حذف ناموفق بود؛ تنظیم قبلی Open X Panel بازیابی شد."
+    echo "آزمون Nginx پس از حذف ناموفق بود؛ تنظیم قبلی بازیابی شد."
     exit 1
   fi
 else
-  echo "فایل Nginx با نشانگر این نصب پیدا نشد؛ هیچ تنظیم Nginx حذف نشد."
+  echo "تنظیم Nginx این نصب پیدا نشد؛ هیچ فایل نامرتبطی حذف نشد."
 fi
 
 echo "کانتینرها متوقف شدند."
-if [[ "$removed_nginx" == true ]]; then echo "تنظیم Nginx متعلق به Open X Panel حذف شد."; fi
+[[ "$removed_nginx" == true ]] && echo "تنظیم Nginx متعلق به Open X Panel حذف شد."
 echo "فایل‌های برنامه و .env در $APP_DIR باقی مانده‌اند."
 echo "Docker volume دیتابیس و گواهی TLS عمداً حذف نشده‌اند."
-echo "برای حذف کامل اطلاعات، ابتدا نسخه پشتیبان تهیه کنید؛ این اسکریپت volume یا گواهی را پاک نمی‌کند."
