@@ -69,15 +69,17 @@ chmod 600 .env
 unset ADMIN_PASS ADMIN_PASS2 SESSION_SECRET
 
 install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances /etc/openx-backpack
+chmod 755 "$APP_DIR/uninstall-panel.sh"
 
 log "ساخت و اجرای پنل"
 docker compose config -q
 docker compose up -d --build
+HEALTH_OK=false
 for i in {1..40}; do
-  if curl -fsS http://127.0.0.1:8000/api/health >/tmp/openx-health.json; then break; fi
+  if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then HEALTH_OK=true; break; fi
   sleep 3
 done
-grep -q '"status":"ok"' /tmp/openx-health.json || { docker compose logs --tail=100; die "API بالا نیامد؛ گزارش بالا را بررسی کنید."; }
+[[ "$HEALTH_OK" == true ]] || { docker compose logs --tail=100; die "API بالا نیامد؛ گزارش بالا را بررسی کنید."; }
 
 log "تنظیم Nginx"
 cat > "/etc/nginx/sites-available/open-x-panel" <<EOF
@@ -91,7 +93,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto http;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 EOF
