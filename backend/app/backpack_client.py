@@ -84,7 +84,7 @@ async def call_node(node_id: int, op: str, body: dict | None = None):
         async with asyncssh.connect(
             node["host"], port=node["ssh_port"], username=node["ssh_username"],
             password=_decrypt(node["password_ciphertext"]), client_keys=[],
-            known_hosts=None, client_factory=lambda: pinned,
+            known_hosts=[], client_factory=lambda: pinned,
             connect_timeout=10, login_timeout=10,
         ) as conn:
             result = await conn.run(REMOTE_COMMAND, input=request, check=False, timeout=30)
