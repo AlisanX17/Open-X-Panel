@@ -581,7 +581,7 @@ async function backpackPage() {
     (node ? '<div class="grid g3" style="margin-bottom:16px">' + kpi('servers', 'نام میزبان', esc(status.hostname || node.name), esc(status.distro || status.os || node.host)) +
       kpi('activity', 'نسخه BackPack', esc(status.version || '—'), esc(status.arch || '')) +
       kpi('online', 'وضعیت نود', 'متصل', 'CPU ' + num(status.cpuPercent) + '٪ · RAM ' + num(status.memPercent) + '٪', 'accent', 't-ok') + '</div>' +
-      '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌های ' + esc(node.name) + '</h3><p>' + num(tunnels.length) + ' تونل</p></div><button class="btn ghost" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div>' +
+      '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌های ' + esc(node.name) + '</h3><p>' + num(tunnels.length) + ' تونل</p></div><div class="actions"><button class="btn primary" data-act="tunnelApply">ساخت / ویرایش تونل</button><button class="btn ghost" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div></div>' +
       (tunnels.length ? '<div class="table-wrap"><table><thead><tr><th>نام</th><th>سرویس</th><th>اجرا</th><th>فعال‌سازی</th><th>نقش</th><th>پورت</th><th>عملیات</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyState('هیچ تونلی در این نود پیدا نشد.', 'servers')) + '</div>' :
       '<div class="card">' + emptyState('برای مشاهده تونل‌ها یک نود را انتخاب کنید.', 'servers') + '</div>');
   const reload = () => backpackPage().catch(e => toast(e.message, 'error'));
@@ -591,6 +591,20 @@ async function backpackPage() {
       values:{ssh_port:22,ssh_username:'root',install_if_missing:true}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);const result=await api('/backpack/nodes',{method:'POST',body:p});m.close();toast(result.installed?'نود متصل و BackPack نصب شد':'نود با موفقیت متصل شد');reload();}}),
     check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
     remove: async id => {const n=nodes.find(x=>x.id===id);if(await confirmBox('نود «'+n.name+'» از پنل حذف شود؟ تونل‌های روی سرور دست‌نخورده می‌مانند.')){await api('/backpack/nodes/'+id,{method:'DELETE'});toast('نود از پنل حذف شد');location.hash='#/backpack';}},
+    tunnelApply: () => formModal({title:'ساخت یا ویرایش تونل BackPack',submitLabel:'اعمال تنظیمات روی نود',wide:true,note:'این فرم تونل معکوس می‌سازد یا تنظیمات تونل هم‌نام را به‌روزرسانی می‌کند. برای جفت واقعی، سمت سرور و کلاینت را روی دو نود جداگانه با نام و توکن یکسان بسازید. پورت مقصد فقط در سمت سرور وارد می‌شود.',
+      fields:[
+        {name:'name',label:'نام تونل',required:true,attrs:'maxlength="40" dir="ltr"'},
+        {name:'role',label:'نقش این نود',type:'select',options:[['server','سرور (Iran)'],['client','کلاینت (Kharej)']]},
+        {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['tls','TLS'],['kcp','KCP'],['quic','QUIC'],['grpc','gRPC'],['httpupgrade','HTTP Upgrade']]},
+        {name:'tunnel_port',label:'پورت تونل',required:true,attrs:'dir="ltr" placeholder="مثلاً 443"'},
+        {name:'token',label:'توکن مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
+        {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr" placeholder="IP یا دامنه سرور ایران"'},
+        {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr" placeholder="مثلاً 80,443"'},
+        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balanced','متعادل'],['fast','سریع'],['turbo','توربو'],['conservative','محافظه‌کارانه']]}
+      ],
+      values:{role:'server',transport:'tcp',preset:'balanced'},
+      onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
+    }),
     pairadd: () => {
       const opts = nodes.map(n => [String(n.id), n.name + ' — ' + n.host]);
       formModal({title:'جفت‌کردن دو تونل موجود',submitLabel:'ثبت جفت',note:'این کار فقط ارتباط مدیریتی را ثبت می‌کند. ابتدا هر دو تونل باید جداگانه روی نودها ساخته شده باشند.',
