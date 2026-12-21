@@ -11,7 +11,7 @@
 - نصب باید با دسترسی root انجام شود.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-installer/install-panel.sh -o install-panel.sh
+curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install-panel.sh -o install-panel.sh
 bash install-panel.sh
 ```
 
@@ -36,7 +36,7 @@ bash install-panel.sh
 
 ## شاخه آزمایشی
 
-این دستور از شاخه release/v2.0.0-installer استفاده می‌کند و تغییری در شاخه main ایجاد نمی‌کند. این نسخه هنوز روی VPS تمیز Ubuntu به‌صورت سرتاسری آزمون نشده است؛ پیش از استفاده روی سرور اصلی، ابتدا آن را روی VPS آزمایشی اجرا کنید.
+این دستور از شاخه release/v2.0.0-one-command استفاده می‌کند و تغییری در شاخه main ایجاد نمی‌کند. این نسخه هنوز روی VPS تمیز Ubuntu به‌صورت سرتاسری آزمون نشده است؛ پیش از استفاده روی سرور اصلی، ابتدا آن را روی VPS آزمایشی اجرا کنید.
 
 
 ## Remote OpenVPN node (outside server)
