@@ -224,7 +224,9 @@ EOF
   curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "Internal web server check failed."
   docker compose ps --status running | grep -q openx-panel-api || die "API container is not running."
   docker compose ps --status running | grep -q openx-panel-web || die "Web container is not running."
-  openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -checkend 86400 >/dev/null || die "TLS certificate validation failed."
+  if [[ "$TLS_AVAILABLE" == true ]]; then
+    openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -checkend 86400 >/dev/null || die "TLS certificate validation failed."
+  fi
 }
 
 bootstrap(){
