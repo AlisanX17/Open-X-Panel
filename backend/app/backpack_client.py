@@ -13,6 +13,7 @@ from .db import now_iso, tx
 
 ALLOWED_OPS = {"hello", "list", "status", "apply", "settings", "logs", "linktest", "start", "stop", "restart"}
 REMOTE_COMMAND = "backpack node exec -"
+INSTALL_COMMAND = String.raw`f="$(mktemp)" || exit 1; if curl -fsSL "https://raw.githubusercontent.com/AminMGMT/BackPack/v2.0.0/install.sh" -o "$f" && [ -s "$f" ]; then bash "$f" </dev/null 2>&1; rc=$?; else rc=1; fi; rm -f "$f"; exit $rc`
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
@@ -71,6 +72,27 @@ class _PinnedHost(asyncssh.SSHClient):
         return True
 
 
+async def install_node(node_id: int) -> str:
+    node = _node(node_id)
+    pinned = _PinnedHost(node_id, node["host_fingerprint"])
+    try:
+        async with asyncssh.connect(
+            node["host"], port=node["ssh_port"], username=node["ssh_username"],
+            password=_decrypt(node["password_ciphertext"]), client_keys=[],
+            known_hosts=None, client_factory=lambda: pinned,
+            connect_timeout=10, login_timeout=10,
+        ) as conn:
+            result = await conn.run(INSTALL_COMMAND, check=False, timeout=300)
+        if result.exit_status != 0:
+            detail = (result.stderr or result.stdout or "installer failed").strip()
+            raise BackpackError("نصب BackPack ناموفق بود: " + detail[-500:])
+        return result.stdout[-2000:]
+    except BackpackError:
+        raise
+    except (asyncssh.Error, OSError, asyncio.TimeoutError) as exc:
+        raise BackpackError("اتصال SSH برای نصب BackPack ناموفق بود یا اثرانگشت میزبان تغییر کرده است") from exc
+
+
 async def call_node(node_id: int, op: str, body: dict | None = None):
     if op not in ALLOWED_OPS:
         raise BackpackError("عملیات BackPack مجاز نیست")
@@ -84,7 +106,7 @@ async def call_node(node_id: int, op: str, body: dict | None = None):
         async with asyncssh.connect(
             node["host"], port=node["ssh_port"], username=node["ssh_username"],
             password=_decrypt(node["password_ciphertext"]), client_keys=[],
-            known_hosts=[], client_factory=lambda: pinned,
+            known_hosts=None, client_factory=lambda: pinned,
             connect_timeout=10, login_timeout=10,
         ) as conn:
             result = await conn.run(REMOTE_COMMAND, input=request, check=False, timeout=30)
@@ -110,6 +132,10 @@ async def call_node(node_id: int, op: str, body: dict | None = None):
 
 def call_node_sync(node_id: int, op: str, body: dict | None = None):
     return asyncio.run(call_node(node_id, op, body))
+
+
+def install_node_sync(node_id: int) -> str:
+    return asyncio.run(install_node(node_id))
 
 
 def public_node(row) -> dict:
