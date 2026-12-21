@@ -169,7 +169,7 @@ async def apply_setup_link(node_id: int, setup_link: str) -> str:
     """Apply an Iran-generated official BackPack setup link on a managed Kharej node."""
     if not isinstance(setup_link, str):
         raise BackpackError("لینک راه‌اندازی معتبر نیست")
-    link = setup_link.strip()
+    link = "".join(setup_link.split())
     if not link.startswith("backpack://") or len(link) > 4096 or any(ord(ch) < 32 or ord(ch) == 127 for ch in link):
         raise BackpackError("لینک باید یک Setup Link معتبر backpack:// باشد")
     command = "backpack link apply " + shlex.quote(link)
