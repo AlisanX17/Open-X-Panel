@@ -137,6 +137,7 @@ ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
 EOF
   chmod 600 .env
+  chmod 755 "$APP_DIR/uninstall-panel.sh"
   docker compose config -q
   log "ساخت و اجرای کانتینرها"
   docker compose up -d --build
