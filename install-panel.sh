@@ -124,14 +124,13 @@ install_application(){
   cd "$APP_DIR"
   [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf && -f uninstall-panel.sh ]] || die "ساختار پروژه ناقص است؛ فایل‌های اصلی نصب یا حذف پیدا نشدند."
   install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances
-  install -d -m 700 /etc/openx-backpack
-  if [[ ! -s /etc/openx-backpack/id_ed25519 ]]; then
-    ssh-keygen -q -t ed25519 -N '' -C 'openx-panel-backpack' -f /etc/openx-backpack/id_ed25519
+  install -d -o root -g 10001 -m 0750 /etc/openx-backpack
+  if [[ ! -s /etc/openx-backpack/node-encryption.key ]]; then
+    umask 077
+    openssl rand 32 > /etc/openx-backpack/node-encryption.key
   fi
-  chmod 600 /etc/openx-backpack/id_ed25519
-  chmod 644 /etc/openx-backpack/id_ed25519.pub
-  touch /etc/openx-backpack/known_hosts
-  chmod 600 /etc/openx-backpack/known_hosts
+  chown root:10001 /etc/openx-backpack/node-encryption.key
+  chmod 0640 /etc/openx-backpack/node-encryption.key
   SESSION_SECRET="$(openssl rand -hex 32)"
   local env_admin_pass
   env_admin_pass=${ADMIN_PASS//\\/\\\\}
@@ -143,9 +142,6 @@ SESSION_SECRET='$SESSION_SECRET'
 COOKIE_SECURE=true
 ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
-BACKPACK_HOST=host.docker.internal
-BACKPACK_PORT=22222
-BACKPACK_USERNAME=openx-backpack
 EOF
   chmod 600 .env
   chmod 755 "$APP_DIR/uninstall-panel.sh"
