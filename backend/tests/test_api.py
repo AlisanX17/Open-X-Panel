@@ -44,24 +44,29 @@ def test_csrf_header_required(client):
 
 def test_login_cookie_roundtrip_over_http_and_https():
     # Exercise the actual browser cookie path, not only the scheme helper.
-    with TestClient(app, base_url="https://testserver") as secure_client:
-        response = login(secure_client)
-        assert response.status_code == 200
-        cookie = response.headers.get("set-cookie", "").lower()
-        assert "ox_session=" in cookie and "; secure" in cookie and "httponly" in cookie
-        assert secure_client.get("/api/me").status_code == 200
-        logout = secure_client.post("/api/logout", headers=H)
-        assert logout.status_code == 200
-        assert "ox_session" in logout.headers.get("set-cookie", "").lower()
-        assert secure_client.get("/api/me").status_code == 401
+    from app import config
+    previous_cookie_setting = config.COOKIE_SECURE
+    config.COOKIE_SECURE = True
+    try:
+        with TestClient(app, base_url="https://testserver") as secure_client:
+            response = login(secure_client)
+            assert response.status_code == 200
+            cookie = response.headers.get("set-cookie", "").lower()
+            assert "ox_session=" in cookie and "; secure" in cookie and "httponly" in cookie
+            assert secure_client.get("/api/me").status_code == 200
+            logout = secure_client.post("/api/logout", headers=H)
+            assert logout.status_code == 200
+            assert "ox_session" in logout.headers.get("set-cookie", "").lower()
+            assert secure_client.get("/api/me").status_code == 401
 
-    with TestClient(app, base_url="http://testserver") as http_client:
-        response = login(http_client)
-        assert response.status_code == 200
-        cookie = response.headers.get("set-cookie", "").lower()
-        assert "ox_session=" in cookie and "; secure" not in cookie and "httponly" in cookie
-        assert http_client.get("/api/me").status_code == 200
-
+        with TestClient(app, base_url="http://testserver") as http_client:
+            response = login(http_client)
+            assert response.status_code == 200
+            cookie = response.headers.get("set-cookie", "").lower()
+            assert "ox_session=" in cookie and "; secure" not in cookie and "httponly" in cookie
+            assert http_client.get("/api/me").status_code == 200
+    finally:
+        config.COOKIE_SECURE = previous_cookie_setting
 
 def test_bad_login_and_audit(client):
     r = login(TestClient(app), pw="wrong-password-123")
