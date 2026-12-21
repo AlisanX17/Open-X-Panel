@@ -11,10 +11,10 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").lower() == "true"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "auto").strip().lower()
 ALLOWED_HOSTS = [x.strip() for x in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()]
 # Behind Cloudflare Tunnel the real client IP is in CF-Connecting-IP.
-TRUST_CF_HEADER = os.getenv("TRUST_CF_HEADER", "true").lower() == "true"
+TRUST_CF_HEADER = os.getenv("TRUST_CF_HEADER", "false").lower() == "true"
 # Optional: serve the static frontend from the API container (off by default).
 FRONTEND_DIR = os.getenv("FRONTEND_DIR", "")
 
