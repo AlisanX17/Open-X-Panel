@@ -546,6 +546,28 @@ async function serversPage() {
   S.timer = setInterval(() => { if (location.hash.startsWith('#/servers') && !$('.modal-backdrop')) serversPage().catch(() => {}); }, 10000);
 }
 
+/* ---------- BackPack ---------- */
+async function backpackPage() {
+  const my = S.nav;
+  const pair = await Promise.all([api('/backpack/status'), api('/backpack/tunnels')]);
+  if (my !== S.nav) return;
+  const status = pair[0].node || {}, items = pair[1].items || [];
+  const rows = items.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td><span class="badge ' + (t.active ? 'ok' : 'bad') + '">' + (t.active ? 'فعال' : 'متوقف') + '</span></td><td><span class="badge ' + (t.enabled ? 'ok' : 'mute') + '">' + (t.enabled ? 'فعال' : 'غیرفعال') + '</span></td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' + btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + '</div></td></tr>').join('');
+  view.innerHTML = '<div class="page-head"><div><h2>مدیریت BackPack</h2><p>وضعیت نود متصل و تونل‌های ثبت‌شده؛ عملیات از طریق پروتکل امن BackPack انجام می‌شود.</p></div><button class="btn ghost" type="button" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div>' +
+    '<div class="grid g3" style="margin-bottom:16px">' +
+    kpi('servers', 'نام میزبان', esc(status.hostname || '—'), esc(status.distro || status.os || '')) +
+    kpi('activity', 'نسخه BackPack', esc(status.version || '—'), esc(status.arch || '')) +
+    kpi('online', 'وضعیت نود', 'متصل', 'CPU ' + num(status.cpuPercent) + '٪ · RAM ' + num(status.memPercent) + '٪', 'accent', 't-ok') + '</div>' +
+    '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌ها</h3><p>' + num(items.length) + ' تونل در نود BackPack</p></div></div>' +
+    (items.length ? '<div class="table-wrap"><table><thead><tr><th>نام</th><th>سرویس</th><th>اجرا</th><th>فعال‌سازی</th><th>نقش</th><th>پورت</th><th>عملیات</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyState('هیچ تونلی در این نود پیدا نشد.', 'servers')) + '</div>';
+  S.actions = {
+    refresh: () => backpackPage().catch(e => toast(e.message, 'error')),
+    start: async name => { await api('/backpack/tunnels/' + encodeURIComponent(name) + '/start', {method:'POST'}); toast('تونل شروع شد'); await backpackPage(); },
+    stop: async name => { if (!await confirmBox('تونل «' + name + '» متوقف شود؟')) return; await api('/backpack/tunnels/' + encodeURIComponent(name) + '/stop', {method:'POST'}); toast('تونل متوقف شد'); await backpackPage(); },
+    restart: async name => { if (!await confirmBox('تونل «' + name + '» مجدداً راه‌اندازی شود؟')) return; await api('/backpack/tunnels/' + encodeURIComponent(name) + '/restart', {method:'POST'}); toast('درخواست راه‌اندازی مجدد ارسال شد'); await backpackPage(); },
+  };
+}
+
 /* ---------- activity ---------- */
 async function activityPage() {
   const my = S.nav;
@@ -671,10 +693,10 @@ function applyBranding(s) {
   }
 }
 const PAGES = {
-  dashboard: ['داشبورد', dashboardPage], users: ['کاربران VPN', usersPage], online: ['آنلاین‌ها', onlinePage], servers: ['سرورها', serversPage], plans: ['پلن‌ها', plansPage],
+  dashboard: ['داشبورد', dashboardPage], users: ['کاربران VPN', usersPage], online: ['آنلاین‌ها', onlinePage], servers: ['سرورها', serversPage], backpack: ['BackPack', backpackPage, true], plans: ['پلن‌ها', plansPage],
   activity: ['گزارش فعالیت', activityPage], admins: ['مدیران', adminsPage, true], settings: ['تنظیمات', settingsPage],
 };
-const NAV = [['عملیات', ['dashboard', 'dashboard'], ['users', 'users'], ['online', 'online'], ['servers', 'servers'], ['plans', 'plans']], ['سیستم', ['activity', 'activity'], ['admins', 'admins'], ['settings', 'settings']]];
+const NAV = [['عملیات', ['dashboard', 'dashboard'], ['users', 'users'], ['online', 'online'], ['servers', 'servers'], ['backpack', 'servers'], ['plans', 'plans']], ['سیستم', ['activity', 'activity'], ['admins', 'admins'], ['settings', 'settings']]];
 function buildNav() {
   $('#nav').innerHTML = NAV.map(([group, ...items]) => `<div class="nav-label">${group}</div>` + items.filter(([k]) => !PAGES[k][2] || isAdmin()).map(([k, i]) => `<a class="nav-item" href="#/${k}" data-nav="${k}" title="${esc(PAGES[k][0])}"><span class="ni">${ic(i)}</span><span class="label">${PAGES[k][0]}</span><span class="nav-meta" data-meta="${k}"></span></a>`).join('')).join('');
 }
