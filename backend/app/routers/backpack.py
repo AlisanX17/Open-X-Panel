@@ -89,6 +89,18 @@ class TunnelApply(BaseModel):
         return value.strip()
 
 
+class SetupLinkApply(BaseModel):
+    setup_link: str = Field(min_length=12, max_length=4096)
+
+    @field_validator("setup_link")
+    @classmethod
+    def valid_setup_link(cls, value):
+        value = value.strip()
+        if not value.startswith("backpack://") or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError("لینک باید یک Setup Link معتبر backpack:// باشد")
+        return value
+
+
 class PairCreate(BaseModel):
     left_node_id: int = Field(gt=0)
     left_tunnel: str = Field(min_length=1, max_length=64)
@@ -174,6 +186,21 @@ def reset_trust(node_id: int, request: Request, admin: dict = Depends(require_ad
         db.execute("UPDATE backpack_nodes SET host_fingerprint='',updated_at=? WHERE id=?", (now_iso(), node_id))
         audit(db, admin["username"], "backpack_node_trust_reset", row["name"], client_ip(request))
     return {"ok": True, "note": "اثر انگشت بعد از اتصال بعدی دوباره ثبت می‌شود؛ پیش از تأیید، اثرانگشت را از مسیر مستقل بررسی کنید."}
+
+
+@router.post("/nodes/{node_id}/setup-link")
+def apply_node_setup_link(node_id: int, data: SetupLinkApply, request: Request, admin: dict = Depends(require_admin)):
+    try:
+        output = backpack_client.apply_setup_link_sync(node_id, data.setup_link)
+    except backpack_client.BackpackError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    with tx() as db:
+        row = db.execute("SELECT name,host FROM backpack_nodes WHERE id=?", (node_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "نود پیدا نشد")
+        audit(db, admin["username"], "backpack_setup_link_applied",
+              f"node={row['name']} ({row['host']}); setup link applied", client_ip(request))
+    return {"ok": True, "output": output[-3000:]}
 
 
 @router.get("/nodes/{node_id}/tunnels")
