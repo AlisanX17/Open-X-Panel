@@ -70,7 +70,7 @@ read -r -p "Select [1/2]: " ROLE
 install_backpack(){
   if command -v backpack >/dev/null 2>&1; then
     VERSION="$(backpack version --json 2>/dev/null || backpack version 2>/dev/null || true)"
-    if grep -Eq '"version"[[:space:]]*:[[:space:]]*"v2\.(0|1)\.0"' <<<"$VERSION"; then
+    if grep -Eq '"version"[[:space:]]*:[[:space:]]*"v2\.0\.0"' <<<"$VERSION"; then
       say "Compatible BackPack version detected; keeping the existing installation and tunnels."
       say "$VERSION"
       return
