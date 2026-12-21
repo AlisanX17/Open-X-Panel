@@ -52,11 +52,12 @@ read -r -p "Select [1/2]: " ROLE
 install_backpack(){
   if command -v backpack >/dev/null 2>&1; then
     VERSION="$(backpack version --json 2>/dev/null || backpack version 2>/dev/null || true)"
-    if grep -q "$BP_REF" <<<"$VERSION"; then
-      say "BackPack $BP_REF is already installed."
+    if grep -Eq '"version"[[:space:]]*:[[:space:]]*"v2\.(0|1)\.0"' <<<"$VERSION"; then
+      say "Compatible BackPack version detected; keeping the existing installation and tunnels."
+      say "$VERSION"
       return
     fi
-    die "A different BackPack version is installed. Stopping to protect existing tunnels: $VERSION"
+    die "Unsupported BackPack version. Existing installation and tunnels were left untouched: $VERSION"
   fi
   say "Downloading official BackPack installer $BP_REF"
   curl -fsSL "$BP_INSTALL_URL" -o "$TMP_DIR/backpack-install.sh"
@@ -64,7 +65,7 @@ install_backpack(){
   bash "$TMP_DIR/backpack-install.sh" </dev/null
   command -v backpack >/dev/null 2>&1 || die "BackPack installation did not complete."
   VERSION="$(backpack version --json 2>/dev/null || backpack version 2>/dev/null || true)"
-  grep -q "$BP_REF" <<<"$VERSION" || die "Installed version does not match $BP_REF does not match: $VERSION"
+  grep -q "$BP_REF" <<<"$VERSION" || die "New BackPack installation did not return expected version $BP_REF: $VERSION"
   say "BackPack $BP_REF installed successfully."
 }
 
