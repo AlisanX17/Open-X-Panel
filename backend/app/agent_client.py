@@ -73,12 +73,24 @@ def call_for(server_id, method, path, body=None, raw=False, timeout=60):
 
     with tx(False) as db:
         row = db.execute(
-            "SELECT agent_socket, token_file FROM vpn_servers WHERE id=?",
+            "SELECT agent_socket, token_file, remote_node_id FROM vpn_servers WHERE id=?",
             (server_id,)
         ).fetchone()
 
     if not row:
         raise AgentError("سرور VPN پیدا نشد", 404)
+
+    if row["remote_node_id"] is not None:
+        from . import backpack_client
+        try:
+            result = backpack_client.run_agent_rpc_sync(
+                int(row["remote_node_id"]), method, path, body, timeout
+            )
+            if raw:
+                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+            return result
+        except backpack_client.BackpackError as exc:
+            raise AgentError(str(exc), 503) from exc
 
     try:
         socket_rel = Path(row["agent_socket"]).relative_to(

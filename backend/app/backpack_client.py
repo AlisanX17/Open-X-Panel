@@ -4,6 +4,8 @@ import base64
 import json
 import os
 import re
+import shlex
+from pathlib import Path
 
 import asyncssh
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -139,6 +141,144 @@ def call_node_sync(node_id: int, op: str, body: dict | None = None):
 
 def install_node_sync(node_id: int) -> str:
     return asyncio.run(install_node(node_id))
+
+
+
+async def _run_remote(node_id: int, command: str, *, input_data: str | None = None, timeout: int = 60):
+    node = _node(node_id)
+    pinned = _PinnedHost(node_id, node["host_fingerprint"])
+    try:
+        async with asyncssh.connect(
+            node["host"], port=node["ssh_port"], username=node["ssh_username"],
+            password=_decrypt(node["password_ciphertext"]), client_keys=[],
+            known_hosts=[], client_factory=lambda: pinned,
+            connect_timeout=10, login_timeout=10,
+        ) as conn:
+            result = await conn.run(command, input=input_data, check=False, timeout=timeout)
+        if result.exit_status != 0:
+            detail = (result.stderr or result.stdout or "remote command failed").strip()
+            raise BackpackError("عملیات روی سرور خارج ناموفق بود: " + detail[-500:])
+        return result.stdout
+    except BackpackError:
+        raise
+    except (asyncssh.Error, OSError, asyncio.TimeoutError) as exc:
+        raise BackpackError("ارتباط SSH امن با نود برقرار نشد یا اثرانگشت میزبان تغییر کرده است") from exc
+
+
+async def run_agent_rpc(node_id: int, method: str, path: str, body: dict | None = None, timeout: int = 60):
+    if method not in {"GET", "POST", "DELETE"}:
+        raise BackpackError("Agent method is not allowed")
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > 256 or any(x in path for x in ("\n", "\r")):
+        raise BackpackError("Agent path is invalid")
+    payload = json.dumps({"method": method, "path": path, "body": body or {}}, separators=(",", ":"))
+    last_error = "Agent سرور خارج در دسترس نیست"
+    for attempt in range(5):
+        try:
+            out = await _run_remote(node_id, "python3 /opt/openx-remote-agent/remote-rpc.py",
+                                    input_data=payload + "\n", timeout=timeout)
+            response = json.loads(out.strip().splitlines()[-1])
+            status, result = int(response["status"]), response.get("body")
+            if status < 400:
+                return result
+            detail = result.get("detail", "خطای Agent سرور خارج") if isinstance(result, dict) else "خطای Agent سرور خارج"
+            last_error = str(detail)[:300]
+            if status < 500:
+                break
+        except (BackpackError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            last_error = str(exc)[:300] or last_error
+        if attempt < 4:
+            await asyncio.sleep(1)
+    raise BackpackError(last_error)
+
+
+async def install_remote_vpn(node_id: int, name: str, port: int, protocol: str, subnet: str, blocked_ports: list[int] | None = None):
+    node = _node(node_id)
+    root = Path(__file__).resolve().parent.parent / "remote"
+    stage = "/tmp/openx-remote-stage-" + os.urandom(6).hex()
+    files = {
+        root / "openx-agent.py": stage + "/openx-agent.py",
+        root / "remote-rpc.py": stage + "/remote-rpc.py",
+        root / "install-remote-openvpn.sh": stage + "/install-remote-openvpn.sh",
+        root / "uninstall-remote-openvpn.sh": stage + "/uninstall-remote-openvpn.sh",
+    }
+    pinned = _PinnedHost(node_id, node["host_fingerprint"])
+    try:
+        async with asyncssh.connect(
+            node["host"], port=node["ssh_port"], username=node["ssh_username"],
+            password=_decrypt(node["password_ciphertext"]), client_keys=[],
+            known_hosts=[], client_factory=lambda: pinned,
+            connect_timeout=10, login_timeout=10,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.makedirs(stage, exist_ok=True)
+                for local, remote in files.items():
+                    await sftp.put(str(local), remote)
+                    await sftp.chmod(remote, 0o700)
+            blocked = ",".join(str(int(x)) for x in (blocked_ports or []))
+            args = " ".join(shlex.quote(str(x)) for x in (name, port, protocol, subnet, "", blocked, stage))
+            result = await conn.run("bash " + shlex.quote(files[root / "install-remote-openvpn.sh"]) + " " + args,
+                                    check=False, timeout=900)
+            if result.exit_status != 0:
+                await conn.run("rm -rf " + shlex.quote(stage), check=False, timeout=10)
+        if result.exit_status != 0:
+            detail = (result.stderr or result.stdout or "installer failed").strip()
+            raise BackpackError("نصب OpenVPN روی سرور خارج ناموفق بود: " + detail[-500:])
+        selected = None
+        management = None
+        for line in result.stdout.splitlines():
+            try:
+                if line.startswith("OPENX_SELECTED_PORT="):
+                    selected = int(line.split("=", 1)[1])
+                elif line.startswith("OPENX_SELECTED_MGMT_PORT="):
+                    management = int(line.split("=", 1)[1])
+            except ValueError:
+                continue
+        if selected is None or management is None:
+            raise BackpackError("نصب VPN انجام شد اما پورت‌های نهایی از Agent دریافت نشد")
+        return {"port": selected, "management_port": management, "log": result.stdout[-1000:]}
+    except BackpackError:
+        raise
+    except (asyncssh.Error, OSError, asyncio.TimeoutError) as exc:
+        raise BackpackError("اتصال امن SSH برای نصب VPN سرور خارج برقرار نشد") from exc
+
+
+def run_agent_rpc_sync(node_id: int, method: str, path: str, body: dict | None = None, timeout: int = 60):
+    return asyncio.run(run_agent_rpc(node_id, method, path, body, timeout))
+
+
+def install_remote_vpn_sync(node_id: int, name: str, port: int, protocol: str, subnet: str, blocked_ports: list[int] | None = None):
+    return asyncio.run(install_remote_vpn(node_id, name, port, protocol, subnet, blocked_ports))
+
+
+
+async def uninstall_remote_vpn(node_id: int):
+    node = _node(node_id)
+    local = Path(__file__).resolve().parent.parent / "remote" / "uninstall-remote-openvpn.sh"
+    remote = "/opt/openx-remote-agent/uninstall-remote-openvpn.sh"
+    pinned = _PinnedHost(node_id, node["host_fingerprint"])
+    try:
+        async with asyncssh.connect(
+            node["host"], port=node["ssh_port"], username=node["ssh_username"],
+            password=_decrypt(node["password_ciphertext"]), client_keys=[],
+            known_hosts=[], client_factory=lambda: pinned,
+            connect_timeout=10, login_timeout=10,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.put(str(local), remote)
+                await sftp.chmod(remote, 0o755)
+            result = await conn.run("bash " + shlex.quote(remote), input="REMOVE-OPENX-REMOTE-VPN\n", check=False, timeout=180)
+            await conn.run("rm -f " + shlex.quote(remote), check=False, timeout=10)
+        if result.exit_status != 0:
+            raise BackpackError((result.stderr or result.stdout or "remote uninstall failed")[-500:])
+        return result.stdout[-1000:]
+    except BackpackError:
+        raise
+    except (asyncssh.Error, OSError, asyncio.TimeoutError) as exc:
+        raise BackpackError("ارتباط SSH برای حذف سرور VPN خارج برقرار نشد") from exc
+
+
+def uninstall_remote_vpn_sync(node_id: int):
+    return asyncio.run(uninstall_remote_vpn(node_id))
 
 
 def public_node(row) -> dict:

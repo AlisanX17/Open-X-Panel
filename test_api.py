@@ -309,7 +309,7 @@ def test_migration_from_old_v02_database():
     saved = (config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR)
     try:
         config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR = __import__("pathlib").Path(d), __import__("pathlib").Path(d) / "openx.db", __import__("pathlib").Path(d) / "backups"
-        assert dbmod.migrate() == ["001_baseline", "002_business_core", "003_vpn", "004_multi_server"]
+        assert dbmod.migrate() == ["001_baseline", "002_business_core", "003_vpn"]
         assert dbmod.migrate() == []  # idempotent
         conn = sqlite3.connect(config.DB_PATH)
         assert conn.execute("SELECT detail FROM activity").fetchone()[0] == "old"
@@ -335,7 +335,7 @@ def test_upgrade_from_v1_database_keeps_business_tables():
     saved = (config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR)
     try:
         config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR = d, d / "openx.db", d / "backups"
-        assert dbmod.migrate() == ["003_vpn", "004_multi_server"]
+        assert dbmod.migrate() == ["003_vpn"]
         c2 = sqlite3.connect(config.DB_PATH)
         assert c2.execute("SELECT name FROM customers").fetchone()[0] == "قدیمی"
         assert c2.execute("SELECT COUNT(*) FROM vpn_users").fetchone()[0] == 0

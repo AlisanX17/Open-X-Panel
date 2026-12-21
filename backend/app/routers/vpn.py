@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import agent_client, worker
+from .. import agent_client, worker, backpack_client
 from ..common import csv_response, like_pattern, page_params
 from ..db import audit, now_iso, tx
 from ..security import client_ip, current_admin, require_admin
@@ -77,11 +77,46 @@ class Toggle(BaseModel):
     enabled: bool
 
 
+class RemoteServerCreate(BaseModel):
+    node_id: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=64)
+    port: int = Field(default=1195, ge=1024, le=65535)
+    protocol: str = Field(default="udp")
+    subnet: str = Field(default="10.9.0.0/24")
+
+    @field_validator("protocol")
+    @classmethod
+    def valid_protocol(cls, value):
+        if value not in {"udp", "tcp"}:
+            raise ValueError("پروتکل باید udp یا tcp باشد")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def valid_server_name(cls, value):
+        value = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value):
+            raise ValueError("نام سرور نامعتبر است")
+        return value
+
+    @field_validator("subnet")
+    @classmethod
+    def valid_subnet(cls, value):
+        import ipaddress
+        try:
+            network = ipaddress.ip_network(value, strict=True)
+        except ValueError as exc:
+            raise ValueError("Subnet نامعتبر است") from exc
+        if network.version != 4 or network.prefixlen < 16 or network.prefixlen > 28 or network.overlaps(ipaddress.ip_network("10.8.0.0/24")):
+            raise ValueError("Subnet باید IPv4 و بین /16 تا /28 و بدون هم‌پوشانی با 10.8.0.0/24 باشد")
+        return str(network)
+
+
 def _public(row, now: str, online: dict) -> dict:
     d = {k: row[k] for k in ("id", "username", "note", "volume_bytes", "used_bytes", "expires_at", "is_enabled", "last_seen_at", "last_ip", "created_at", "created_by")}
     status = "disabled" if not row["is_enabled"] else (row["blocked_reason"] or worker.desired_block(row, now) or "active")
     d["status"] = status
-    c = online.get(row["username"].lower())
+    c = online.get((int(row["server_id"]), row["username"].lower()))
     d["online"] = bool(c)
     d["online_ip"] = (c["real_address"].rsplit(":", 1)[0] if c else None)
     d["remaining_bytes"] = max(0, row["volume_bytes"] - row["used_bytes"]) if row["volume_bytes"] else None
@@ -89,7 +124,11 @@ def _public(row, now: str, online: dict) -> dict:
 
 
 def _online_map() -> dict:
-    return {c["name"].lower(): c for c in worker.STATE.get("online", [])}
+    return {
+        (int(server_id), c["name"].lower()): c
+        for server_id, state in worker.SERVER_STATES.items()
+        for c in state.get("online", [])
+    }
 
 
 def _where(q: str, status: str, params: dict) -> str:
@@ -101,10 +140,20 @@ def _where(q: str, status: str, params: dict) -> str:
         where += f" AND {worker.STATUS_SQL}=:st"
         params["st"] = status
     elif status == "online":
-        names = [c["name"] for c in worker.STATE.get("online", [])] or [""]
-        marks = ",".join(f":n{i}" for i in range(len(names)))
-        where += f" AND u.username COLLATE NOCASE IN ({marks})"
-        params.update({f"n{i}": n for i, n in enumerate(names)})
+        clauses = []
+        for idx, (server_id, state) in enumerate(worker.SERVER_STATES.items()):
+            names = [c["name"] for c in state.get("online", [])]
+            if not names:
+                continue
+            marks = []
+            for j, name in enumerate(names):
+                key = f"on_{idx}_{j}"
+                marks.append(":" + key)
+                params[key] = name
+            sid_key = f"sid_{idx}"
+            params[sid_key] = int(server_id)
+            clauses.append(f"(u.server_id=:{sid_key} AND u.username COLLATE NOCASE IN ({','.join(marks)}))")
+        where += " AND (" + " OR ".join(clauses) + ")" if clauses else " AND 0"
     elif status == "expiring":
         where += " AND u.expires_at IS NOT NULL AND u.expires_at>:now AND u.expires_at<=:soon AND u.is_enabled=1"
     return where
@@ -276,7 +325,7 @@ def delete_user(user_id: int, request: Request, admin: dict = Depends(require_ad
 def online(admin: dict = Depends(current_admin)):
     with tx(False) as db:
         servers = db.execute(
-            "SELECT id,name FROM vpn_servers ORDER BY id"
+            "SELECT id,name FROM vpn_servers WHERE deleted_at IS NULL ORDER BY id"
         ).fetchall()
         users = db.execute("""
             SELECT u.*,s.name AS server_name
@@ -343,15 +392,123 @@ def agent_status(admin: dict = Depends(current_admin)):
     return {"reachable": True, "version": info.get("version"), "management": worker.STATE.get("management", False)}
 
 
+@router.post("/servers/remote", status_code=201)
+def create_remote_server(data: RemoteServerCreate, request: Request, admin: dict = Depends(require_admin)):
+    with tx(False) as db:
+        node = db.execute("SELECT id,name,ssh_username FROM backpack_nodes WHERE id=?", (data.node_id,)).fetchone()
+        if not node:
+            raise HTTPException(404, "نود SSH/BackPack پیدا نشد؛ ابتدا آن را در بخش نودها ثبت کنید")
+        if node["ssh_username"] != "root":
+            raise HTTPException(400, "برای نصب OpenVPN روی نود خارج، نود باید با کاربر root ثبت شده باشد")
+        exists = db.execute("SELECT id FROM vpn_servers WHERE remote_node_id=?", (data.node_id,)).fetchone()
+        if exists:
+            raise HTTPException(409, "این نود قبلاً به‌عنوان سرور VPN ثبت شده است")
+        name_used = db.execute("SELECT id FROM vpn_servers WHERE name=?", (data.name,)).fetchone()
+        if name_used:
+            raise HTTPException(409, "نام این سرور قبلاً ثبت شده است")
+        existing_subnets = [r[0] for r in db.execute("SELECT subnet FROM vpn_servers").fetchall()]
+        blocked_ports = [int(r[0]) for r in db.execute("SELECT port FROM vpn_servers").fetchall()]
+        next_management_key = int(db.execute("SELECT COALESCE(MAX(management_port),7505)+1 FROM vpn_servers").fetchone()[0])
+    import ipaddress
+    used_networks = [ipaddress.ip_network(x, strict=True) for x in existing_subnets]
+    selected_subnet = data.subnet
+    requested_network = ipaddress.ip_network(selected_subnet, strict=True)
+    if any(requested_network.overlaps(n) for n in used_networks):
+        selected_subnet = ""
+        for octet in range(9, 251):
+            candidate = ipaddress.ip_network(f"10.{octet}.0.0/24")
+            if all(not candidate.overlaps(n) for n in used_networks):
+                selected_subnet = str(candidate)
+                break
+        if not selected_subnet:
+            raise HTTPException(409, "زیرشبکه آزاد برای سرور جدید پیدا نشد")
+    try:
+        install_result = backpack_client.install_remote_vpn_sync(
+            data.node_id, data.name, data.port, data.protocol, selected_subnet, blocked_ports
+        )
+        selected_port = int(install_result["port"])
+        with tx(False) as db:
+            port_collision = db.execute("SELECT 1 FROM vpn_servers WHERE port=?", (selected_port,)).fetchone()
+        if port_collision:
+            backpack_client.uninstall_remote_vpn_sync(data.node_id)
+            raise HTTPException(409, f"پورت انتخاب‌شده خودکار ({selected_port}) هم‌زمان در پنل ثبت شده بود؛ نصب خارج بازگردانی شد.")
+        install_log = install_result["log"]
+    except backpack_client.BackpackError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    now = now_iso()
+    try:
+        with tx() as db:
+            cur = db.execute(
+                """INSERT INTO vpn_servers
+                (name,description,port,protocol,subnet,status,instance_name,config_dir,
+                 management_port,agent_socket,token_file,created_at,updated_at,remote_node_id)
+                VALUES(?,?,?,?,?,'active',?,?,?,?,?,?,?,?)""",
+                (data.name, f"Remote VPN via SSH node {node['name']}", selected_port, data.protocol,
+                 selected_subnet, f"remote-{data.node_id}", f"/remote/{data.node_id}",
+                 next_management_key, f"/remote/{data.node_id}/agent.sock", f"/remote/{data.node_id}/token",
+                 now, now, data.node_id))
+            server_id = cur.lastrowid
+            audit(db, admin["username"], "remote_vpn_server_created",
+                  f"{data.name}; node={data.node_id}; port={selected_port}/{data.protocol}", client_ip(request))
+    except Exception:
+        try:
+            backpack_client.uninstall_remote_vpn_sync(data.node_id)
+        except backpack_client.BackpackError:
+            pass
+        raise
+    try:
+        agent_client.call_for(server_id, "GET", "/health", timeout=15)
+    except agent_client.AgentError as exc:
+        try:
+            backpack_client.uninstall_remote_vpn_sync(data.node_id)
+        except backpack_client.BackpackError as cleanup_exc:
+            with tx() as db:
+                db.execute("UPDATE vpn_servers SET status='failed',updated_at=? WHERE id=?", (now_iso(), server_id))
+            raise HTTPException(502, "Agent پاسخ نداد و پاک‌سازی خودکار هم ناموفق بود؛ رکورد سرور برای بازیابی نگه داشته شد: " + str(cleanup_exc)) from cleanup_exc
+        with tx() as db:
+            db.execute("DELETE FROM vpn_servers WHERE id=?", (server_id,))
+        raise HTTPException(502, "OpenVPN نصب شد اما Remote Agent پاسخ نداد؛ نصب خارج بازگردانی شد: " + str(exc)) from exc
+    return {"ok": True, "server_id": server_id, "port": selected_port, "subnet": selected_subnet,
+            "firewall_note": f"پورت {selected_port}/{data.protocol} را در فایروال پنل ارائه‌دهنده سرور خارج نیز باز کنید.",
+            "install_log": install_log[-500:]}
+
+
+@router.delete("/servers/{server_id}")
+def delete_remote_server(server_id: int, request: Request, admin: dict = Depends(require_admin)):
+    if int(server_id) == 1:
+        raise HTTPException(400, "سرور اصلی پنل قابل حذف از این بخش نیست")
+    with tx(False) as db:
+        row = db.execute("SELECT * FROM vpn_servers WHERE id=?", (server_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "سرور پیدا نشد")
+        if row["remote_node_id"] is None:
+            raise HTTPException(400, "حذف این نوع سرور از راه دور پشتیبانی نمی‌شود")
+        users = db.execute("SELECT COUNT(*) FROM vpn_users WHERE server_id=? AND deleted_at IS NULL", (server_id,)).fetchone()[0]
+        if users:
+            raise HTTPException(409, f"ابتدا {users} کاربر فعال/حذف‌نشده این سرور را حذف کنید")
+    try:
+        log = backpack_client.uninstall_remote_vpn_sync(int(row["remote_node_id"]))
+    except backpack_client.BackpackError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    with tx() as db:
+        db.execute("UPDATE vpn_servers SET status='stopped',remote_node_id=NULL,deleted_at=?,updated_at=? WHERE id=?",
+                   (now_iso(), now_iso(), server_id))
+        worker.SERVER_STATES.pop(int(server_id), None)
+        audit(db, admin["username"], "remote_vpn_server_removed",
+              f"{row['name']} node={row['remote_node_id']}", client_ip(request))
+    return {"ok": True, "note": "فقط Open-X Remote VPN حذف شد؛ پکیج‌ها و سرویس‌های دیگر باقی ماندند.", "log": log[-300:]}
+
+
 @router.get("/servers")
 def list_servers(admin: dict = Depends(current_admin)):
     with tx(False) as db:
         rows = db.execute("""
             SELECT s.id, s.name, s.description, s.port, s.protocol,
-                   s.subnet, s.status, s.created_at,
+                   s.subnet, s.status, s.created_at, s.remote_node_id,
                    (SELECT COUNT(*) FROM vpn_users u
                     WHERE u.server_id=s.id AND u.deleted_at IS NULL) AS users
             FROM vpn_servers s
+            WHERE s.deleted_at IS NULL
             ORDER BY s.id
         """).fetchall()
     return {"items": [dict(row) for row in rows]}

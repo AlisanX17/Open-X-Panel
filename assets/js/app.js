@@ -532,7 +532,8 @@ async function serversPage() {
         <div><small>کاربران</small><b>${num(x.users)}</b></div><div><small>آنلاین الان</small><b class="t-ok">${num(conns.filter(c => c.server_id === x.id).length)}</b></div>
         <div><small>Agent</small>${agentB}</div><div><small>رابط مدیریت</small>${mgmtB}</div></div>
       ${ag && ag.reachable === false && ag.error ? `<div class="note" style="margin:0">${esc(ag.error)}</div>` : ''}
-      <div class="hint" style="margin:0">${ag && ag.updated ? 'آخرین بررسی: ' + fmtDateTime(ag.updated) + ' · ' : ''}ایجاد: ${fmtDate(x.created_at)}</div></div>`;
+      <div class="hint" style="margin:0">${ag && ag.updated ? 'آخرین بررسی: ' + fmtDateTime(ag.updated) + ' · ' : ''}ایجاد: ${fmtDate(x.created_at)}</div>
+       ${x.remote_node_id ? `<div class="actions"><button class="btn danger small" data-act="serverRemove" data-id="${x.id}">حذف سرور خارج</button></div>` : ''}</div>`;
   };
   view.innerHTML = `<div class="page-head"><div><h2>سرورها و نودها</h2><p>وضعیت سرورهای OpenVPN، Agentها و اتصال‌های فعال؛ هر ۱۰ ثانیه به‌روز می‌شود</p></div></div>
     <div class="grid g3" style="margin-bottom:16px">
@@ -541,7 +542,15 @@ async function serversPage() {
       ${kpi('online', 'آنلاین الان', num(conns.length), 'مجموع همه‌ی سرورها', 'accent', 't-ok')}
     </div>
     ${items.length ? `<div class="srv-grid">${items.map(card).join('')}</div>` : `<div class="card">${emptyState('هنوز سروری ثبت نشده است.', 'servers')}</div>`}`;
-  S.actions = {};
+  S.actions = {
+    serverRemove: async id => {
+      const item = items.find(x => Number(x.id) === Number(id));
+      if (!(await confirmBox('سرور خارج «' + item.name + '» و سرویس اختصاصی Open-X آن حذف شود؟ ابتدا باید همه کاربران آن حذف شده باشند.', 'حذف سرور'))) return;
+      await api('/vpn/servers/' + id, {method:'DELETE'});
+      toast('سرور خارج حذف شد؛ سرویس‌های دیگر دست‌نخورده ماندند');
+      serversPage();
+    }
+  };
   clearInterval(S.timer);
   S.timer = setInterval(() => { if (location.hash.startsWith('#/servers') && !$('.modal-backdrop')) serversPage().catch(() => {}); }, 10000);
 }
@@ -567,6 +576,7 @@ async function backpackPage() {
     '<div class="hint">آخرین اتصال: ' + fmtDateTime(n.last_seen_at) + '</div><div class="actions" style="margin-top:12px">' +
     '<a class="btn ' + (n.id === selected ? 'primary' : 'ghost') + '" href="#/backpack?node=' + n.id + '">مدیریت نود</a>' +
     '<button class="btn ghost" type="button" data-act="check" data-id="' + n.id + '">بررسی اتصال</button>' +
+    '<button class="btn primary" type="button" data-act="vpnInstall" data-id="' + n.id + '">نصب OpenVPN</button>' +
     '<button class="btn danger" type="button" data-act="remove" data-id="' + n.id + '">حذف</button></div></div>').join('');
   const rows = tunnels.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td>' + activeBadge(t.active) + '</td><td>' + activeBadge(t.enabled) + '</td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' +
     btnAct('tunnelEdit', t.name, 'ویرایش') + btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + btnAct('logs', t.name, 'لاگ') + btnAct('linktest', t.name, 'تست مسیر') + '</div></td></tr>').join('');
@@ -590,6 +600,19 @@ async function backpackPage() {
       fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'},{name:'install_if_missing',type:'checkbox',label:'نصب خودکار BackPack',checkLabel:'در صورت نبودن، نسخه رسمی v2.0.0 نصب شود'}],
       values:{ssh_port:22,ssh_username:'root',install_if_missing:true}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);const result=await api('/backpack/nodes',{method:'POST',body:p});m.close();toast(result.installed?'نود متصل و BackPack نصب شد':'نود با موفقیت متصل شد');reload();}}),
     check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
+    vpnInstall: id => {
+      const n = nodes.find(x => Number(x.id) === Number(id));
+      formModal({title:'نصب سرور VPN روی ' + n.name,submitLabel:'نصب OpenVPN و اتصال Agent',note:'این عملیات روی نود خارج OpenVPN و Agent نصب می‌کند. اگر OpenVPN از قبل روی این سرور نصب باشد، برای جلوگیری از بازنویسی متوقف می‌شود. پورت در صورت اشغال به‌صورت خودکار تغییر می‌کند.',
+        fields:[
+          {name:'name',label:'نام سرور',required:true,attrs:'maxlength="64" dir="ltr"'},
+          {name:'port',label:'پورت پیشنهادی',type:'number',required:true,attrs:'min="1024" max="65535"'},
+          {name:'protocol',label:'پروتکل',type:'select',options:[['udp','UDP'],['tcp','TCP']]},
+          {name:'subnet',label:'زیرشبکه VPN',required:true,attrs:'dir="ltr"'}
+        ],
+        values:{name:n.name.slice(0,59) + '-vpn',port:1195,protocol:'udp',subnet:'10.9.0.0/24'},
+        onSubmit:async(p,m)=>{p.node_id=id;p.port=Number(p.port);const r=await api('/vpn/servers/remote',{method:'POST',body:p});m.close();toast('سرور VPN نصب شد؛ پورت ' + r.port + ' را در فایروال ارائه‌دهنده باز کنید');location.hash='#/servers';}
+      });
+    },
     remove: async id => {const n=nodes.find(x=>x.id===id);if(await confirmBox('نود «'+n.name+'» از پنل حذف شود؟ تونل‌های روی سرور دست‌نخورده می‌مانند.')){await api('/backpack/nodes/'+id,{method:'DELETE'});toast('نود از پنل حذف شد');location.hash='#/backpack';}},
     tunnelApply: () => formModal({title:'ساخت یا ویرایش تونل BackPack',submitLabel:'اعمال تنظیمات روی نود',wide:true,note:'این فرم تونل معکوس می‌سازد یا تنظیمات تونل هم‌نام را به‌روزرسانی می‌کند. برای جفت واقعی، سمت سرور و کلاینت را روی دو نود جداگانه با نام و توکن یکسان بسازید. پورت مقصد فقط در سمت سرور وارد می‌شود.',
       fields:[

@@ -157,6 +157,9 @@ def delete_node(node_id: int, request: Request, admin: dict = Depends(require_ad
         row = db.execute("SELECT name,host FROM backpack_nodes WHERE id=?", (node_id,)).fetchone()
         if not row:
             raise HTTPException(404, "نود پیدا نشد")
+        linked = db.execute("SELECT id,name FROM vpn_servers WHERE remote_node_id=?", (node_id,)).fetchone()
+        if linked:
+            raise HTTPException(409, f"این نود میزبان سرور VPN «{linked['name']}» است؛ ابتدا سرور VPN را از پنل جدا کنید.")
         db.execute("DELETE FROM backpack_nodes WHERE id=?", (node_id,))
         audit(db, admin["username"], "backpack_node_removed", f"{row['name']} ({row['host']})", client_ip(request))
     return {"ok": True}
