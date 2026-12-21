@@ -24,33 +24,45 @@ if [[ -e "$NGINX_SITE" ]] && ! grep -q '^# Managed by Open X Panel installer$' "
 fi
 
 cd "$APP_DIR"
-docker compose down --remove-orphans
-
 removed_nginx=false
+backup=""
+link_backup=""
+had_link=false
+
 if [[ -f "$NGINX_SITE" ]]; then
   backup="$(mktemp)"
   link_backup="$(mktemp)"
-  had_link=false
   cp -a "$NGINX_SITE" "$backup"
   if [[ -L "$NGINX_LINK" ]]; then
     cp -a "$NGINX_LINK" "$link_backup"
     had_link=true
   fi
+
   rm -f "$NGINX_LINK" "$NGINX_SITE"
-  if nginx -t; then
-    systemctl reload nginx
-    removed_nginx=true
-    rm -f "$backup" "$link_backup"
-  else
+  if ! nginx -t; then
     cp -a "$backup" "$NGINX_SITE"
     if [[ "$had_link" == true ]]; then cp -a "$link_backup" "$NGINX_LINK"; fi
     rm -f "$backup" "$link_backup"
-    echo "آزمون Nginx پس از حذف ناموفق بود؛ تنظیم قبلی بازیابی شد."
+    echo "آزمون Nginx ناموفق بود؛ تنظیم قبلی بازیابی شد و کانتینرها دست‌نخورده ماندند."
     exit 1
   fi
+  if ! systemctl reload nginx; then
+    cp -a "$backup" "$NGINX_SITE"
+    if [[ "$had_link" == true ]]; then cp -a "$link_backup" "$NGINX_LINK"; fi
+    nginx -t && systemctl reload nginx || true
+    rm -f "$backup" "$link_backup"
+    echo "بارگذاری مجدد Nginx ناموفق بود؛ تنظیم قبلی بازیابی شد و کانتینرها دست‌نخورده ماندند."
+    exit 1
+  fi
+  removed_nginx=true
+  rm -f "$backup" "$link_backup"
 else
   echo "تنظیم Nginx این نصب پیدا نشد؛ هیچ فایل نامرتبطی حذف نشد."
 fi
+
+# Stop containers only after the web-server configuration has passed validation
+# and Nginx has reloaded successfully. Keep the named Docker volume intact.
+docker compose down --remove-orphans
 
 echo "کانتینرها متوقف شدند."
 [[ "$removed_nginx" == true ]] && echo "تنظیم Nginx متعلق به Open X Panel حذف شد."
