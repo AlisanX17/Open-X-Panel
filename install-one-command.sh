@@ -56,6 +56,11 @@ install_backpack(){
 
 case "$ROLE" in
   1)
+    if command -v nginx >/dev/null 2>&1; then
+      if nginx -T 2>/dev/null | awk '/^[[:space:]]*stream[[:space:]]*\\{/ {inside=1} inside && /listen[[:space:]]+443([[:space:];]|$)/ {found=1} END {exit !found}'; then
+        die "Nginx روی پورت 443 در بخش stream سرویس دارد. نصب‌کننده فعلی SSL وب را روی همین پورت تنظیم می‌کند؛ برای جلوگیری از قطع سرویس‌های فعلی، نصب پنل روی این سرور متوقف شد. ابتدا باید روش دامنه/SSL سازگار با Stream انتخاب شود."
+      fi
+    fi
     say "مرحله 1/3: نصب پنل Open-X"
     [[ ! -e /opt/open-x-panel ]] || die "/opt/open-x-panel از قبل وجود دارد؛ نصب پنل برای جلوگیری از بازنویسی متوقف شد."
     [[ ! -e /etc/nginx/sites-available/open-x-panel ]] || die "تنظیم Nginx مربوط به Open-X از قبل وجود دارد."
