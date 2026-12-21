@@ -595,14 +595,14 @@ async function backpackPage() {
       fields:[
         {name:'name',label:'نام تونل',required:true,attrs:'maxlength="40" dir="ltr"'},
         {name:'role',label:'نقش این نود',type:'select',options:[['server','سرور (Iran)'],['client','کلاینت (Kharej)']]},
-        {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['tls','TLS'],['kcp','KCP'],['quic','QUIC'],['grpc','gRPC'],['httpupgrade','HTTP Upgrade']]},
+        {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['tcpmux','TCP Mux'],['udp','UDP'],['kcp','KCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['wsmux','WebSocket Mux'],['wssmux','WebSocket TLS Mux'],['quic','QUIC'],['pck','PCK'],['xdi','XDi'],['stealth','Stealth']]},
         {name:'tunnel_port',label:'پورت تونل',required:true,attrs:'dir="ltr" placeholder="مثلاً 443"'},
         {name:'token',label:'توکن مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
         {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr" placeholder="IP یا دامنه سرور ایران"'},
         {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr" placeholder="مثلاً 80,443"'},
-        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balanced','متعادل'],['fast','سریع'],['turbo','توربو'],['conservative','محافظه‌کارانه']]}
+        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی']]}
       ],
-      values:{role:'server',transport:'tcp',preset:'balanced'},
+      values:{role:'server',transport:'tcp',preset:'balance'},
       onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
     }),
     pairadd: () => {
