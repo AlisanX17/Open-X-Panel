@@ -47,7 +47,7 @@ install_backpack(){
   say "دریافت نصب‌کننده رسمی BackPack $BP_REF"
   curl -fsSL "$BP_INSTALL_URL" -o "$TMP_DIR/backpack-install.sh"
   [[ -s "$TMP_DIR/backpack-install.sh" ]] || die "دریافت نصب‌کننده BackPack ناموفق بود."
-  bash "$TMP_DIR/backpack-install.sh"
+  bash "$TMP_DIR/backpack-install.sh" </dev/null
   command -v backpack >/dev/null 2>&1 || die "نصب BackPack کامل نشد."
   VERSION="$(backpack version --json 2>/dev/null || backpack version 2>/dev/null || true)"
   grep -q "$BP_REF" <<<"$VERSION" || die "نسخه نصب‌شده با $BP_REF مطابقت ندارد: $VERSION"
