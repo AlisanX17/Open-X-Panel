@@ -20,7 +20,7 @@ def _secure_cookie(request: Request) -> bool:
     documented plain-HTTP development/alternate-port setup to retain a
     session instead of silently dropping a Secure cookie.
     """
-    return request.url.scheme.lower() == "https"
+    return config.COOKIE_SECURE and request.url.scheme.lower() == "https"
 
 
 class LoginInput(BaseModel):
