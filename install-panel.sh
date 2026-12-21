@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 REPO="https://github.com/AlisanX17/Open-X-Panel.git"
-BRANCH="release/v2.0.0-installer"
+BRANCH="release/v2.0.0-one-command"
 APP_DIR="/opt/open-x-panel"
 NGINX_SITE="/etc/nginx/sites-available/open-x-panel"
 NGINX_LINK="/etc/nginx/sites-enabled/open-x-panel"
@@ -134,15 +134,32 @@ install_packages(){
   log "Installing prerequisites"
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg nginx certbot python3-certbot-nginx openssl git openssh-client
+
   if ! docker compose version >/dev/null 2>&1; then
+    local docker_repo_ok=false
     install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    chmod a+r /etc/apt/keyrings/docker.asc
-    . /etc/os-release
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    if curl -fsSL --connect-timeout 8 --max-time 20 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc; then
+      chmod a+r /etc/apt/keyrings/docker.asc
+      . /etc/os-release
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+      if apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+        docker_repo_ok=true
+      else
+        warn "Docker's official repository could not be used; falling back to Ubuntu packages."
+        rm -f /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.asc
+        apt-get update
+      fi
+    else
+      warn "Docker's official download endpoint is unavailable (for example HTTP 403); using Ubuntu packages instead."
+      rm -f /etc/apt/keyrings/docker.asc /etc/apt/sources.list.d/docker.list
+    fi
+
+    if [[ "$docker_repo_ok" != true ]]; then
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2
+    fi
   fi
+
   systemctl enable --now docker nginx
   docker compose version
 }
