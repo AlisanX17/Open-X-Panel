@@ -600,7 +600,7 @@ async function backpackPage() {
         {name:'token',label:'توکن مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
         {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr" placeholder="IP یا دامنه سرور ایران"'},
         {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr" placeholder="مثلاً 80,443"'},
-        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی']]}
+        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی'],['throughput','بیشترین گذردهی (KCP)']]}
       ],
       values:{role:'server',transport:'tcp',preset:'balance'},
       onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
