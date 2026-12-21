@@ -1,0 +1,31 @@
+name: Installer checks
+
+on:
+  push:
+    branches:
+      - release/v2.0.0-installer
+  pull_request:
+    branches:
+      - release/v2.0.0-installer
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Bash syntax
+        run: |
+          bash -n install-panel.sh
+          bash -n uninstall-panel.sh
+      - name: ShellCheck
+        uses: ludeeus/action-shellcheck@master
+        with:
+          scandir: .
+          severity: warning
+          ignore_paths: .git
+      - name: Validate Compose
+        run: docker compose -f docker-compose.yml config -q
+      - name: Build API image
+        run: docker build -t openx-panel-api:test ./backend
