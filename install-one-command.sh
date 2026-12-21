@@ -71,11 +71,7 @@ install_backpack(){
 
 case "$ROLE" in
   1)
-    if command -v nginx >/dev/null 2>&1; then
-      if nginx -T 2>/dev/null | awk '/^[[:space:]]*stream[[:space:]]*\\{/ {inside=1} inside && /listen[[:space:]]+443([[:space:];]|$)/ {found=1} END {exit !found}'; then
-        die "Nginx stream is already listening on port 443. The current panel installer needs this port for web TLS. Panel installation is stopped to protect existing services. Use a separate compatible web endpoint first."
-      fi
-    fi
+    say "The panel installer will automatically select an available web port and will not take over occupied Nginx ports."
     say "Step 1/3: Installing Open X Panel"
     [[ ! -e /opt/open-x-panel ]] || die "/opt/open-x-panel already exists; stopping to protect existing panel data."
     [[ ! -e /etc/nginx/sites-available/open-x-panel ]] || die "Open X Nginx configuration already exists."
