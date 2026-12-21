@@ -1,63 +1,125 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 REPO="https://github.com/AlisanX17/Open-X-Panel.git"
 BRANCH="release/v2.0.0-installer"
 APP_DIR="/opt/open-x-panel"
-log(){ printf '\n[Open X Panel] %s\n' "$*"; }
-die(){ printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
-[[ $EUID -eq 0 ]] || die "این اسکریپت را با root اجرا کنید."
-. /etc/os-release
-[[ "${ID:-}" == ubuntu ]] || die "فعلاً فقط Ubuntu پشتیبانی می‌شود."
-[[ "${VERSION_ID:-}" == "22.04" || "${VERSION_ID:-}" == "24.04" ]] || die "Ubuntu 22.04 یا 24.04 لازم است."
-command -v curl >/dev/null || { apt-get update; apt-get install -y curl; }
+NGINX_SITE="/etc/nginx/sites-available/open-x-panel"
+NGINX_LINK="/etc/nginx/sites-enabled/open-x-panel"
+STEP=0
+DOMAIN=""
+ADMIN_USER=""
+ADMIN_PASS=""
+SERVER_IP=""
+EMAIL=""
 
-read -r -p "دامنه پنل (مثلاً panel.example.com): " DOMAIN
-[[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "دامنه معتبر نیست."
-read -r -p "نام کاربری مدیر [admin]: " ADMIN_USER
-ADMIN_USER="${ADMIN_USER:-admin}"
-[[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "نام کاربری نامعتبر است."
-read -r -s -p "رمز مدیر (حداقل ۱۴ نویسه): " ADMIN_PASS; echo
-[[ ${#ADMIN_PASS} -ge 14 ]] || die "رمز باید حداقل ۱۴ نویسه باشد."
-read -r -s -p "تکرار رمز مدیر: " ADMIN_PASS2; echo
-[[ "$ADMIN_PASS" == "$ADMIN_PASS2" ]] || die "رمزها یکسان نیستند."
+log(){ printf '\n\033[1;36m[ %02d ]\033[0m %s\n' "$((++STEP))" "$*"; }
+info(){ printf '      %s\n' "$*"; }
+warn(){ printf '\033[1;33m[هشدار]\033[0m %s\n' "$*" >&2; }
+die(){ printf '\n\033[1;31m[خطا]\033[0m %s\n' "$*" >&2; exit 1; }
+cleanup(){ unset ADMIN_PASS ADMIN_PASS2 SESSION_SECRET 2>/dev/null || true; }
+trap cleanup EXIT
 
-log "بررسی DNS دامنه"
-SERVER_IP="$(curl -4fsS --max-time 10 https://api.ipify.org || true)"
-[[ -n "$SERVER_IP" ]] || die "IP عمومی سرور تشخیص داده نشد."
-for i in {1..30}; do
-  DNS_IP="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')"
-  [[ -n "$DNS_IP" ]] && break
-  log "هنوز DNS برای $DOMAIN منتشر نشده؛ ۱۰ ثانیه دیگر بررسی می‌شود."
-  sleep 10
-done
-[[ -n "${DNS_IP:-}" ]] || die "رکورد A دامنه پیدا نشد."
-[[ "$DNS_IP" == "$SERVER_IP" ]] || die "رکورد A به $DNS_IP اشاره می‌کند اما IP این سرور $SERVER_IP است. DNS را اصلاح کنید."
-
-log "نصب Docker، Nginx و Certbot"
-apt-get update
-apt-get install -y ca-certificates curl gnupg nginx certbot python3-certbot-nginx openssl git
-if ! docker compose version >/dev/null 2>&1; then
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
+syscheck(){
+  local os ram disk ip port holder bad=0
   . /etc/os-release
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+  printf '\n  بررسی اولیه سرور\n'
+  if [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]]; then
+    info "✓ سیستم عامل: $PRETTY_NAME"
+  else
+    warn "این نصب‌کننده فقط Ubuntu 22.04 و 24.04 را پشتیبانی می‌کند."
+    bad=1
+  fi
+  [[ -d /run/systemd/system ]] && info "✓ systemd فعال است" || { warn "systemd در دسترس نیست."; bad=1; }
+  [[ $EUID -eq 0 ]] && info "✓ دسترسی root" || { warn "اسکریپت باید با root اجرا شود."; bad=1; }
+  ram="$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)"
+  disk="$(df -Pm / | awk 'NR==2 {print $4}')"
+  info "RAM: ${ram} MB"
+  info "فضای آزاد ریشه: ${disk} MB"
+  (( ram >= 1024 )) || warn "RAM کمتر از ۱ گیگابایت است؛ اجرای پنل ممکن است با کمبود حافظه روبه‌رو شود."
+  (( disk >= 3000 )) || warn "کمتر از ۳ گیگابایت فضای آزاد وجود دارد."
+  ip="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org 2>/dev/null || true)"
+  [[ -n "$ip" ]] && info "IP عمومی: $ip" || { warn "تشخیص IP عمومی ناموفق بود."; bad=1; }
+  for port in 80 443 8000 8088; do
+    holder="$(ss -Hltn "sport = :$port" 2>/dev/null | head -1 || true)"
+    if [[ -n "$holder" ]]; then
+      if [[ "$port" == 80 || "$port" == 443 ]]; then
+        info "پورت $port در حال استفاده است؛ پس از بررسی Nginx تنظیم می‌شود."
+      else
+        warn "پورت داخلی $port از قبل اشغال است؛ احتمال تداخل وجود دارد."
+        bad=1
+      fi
+    else info "✓ پورت $port آزاد است"; fi
+  done
+  [[ $bad -eq 0 ]] || die "بررسی اولیه ناموفق بود؛ قبل از نصب موارد بالا را برطرف کنید."
+  SERVER_IP="$ip"
+}
+
+ask_settings(){
+  printf '\n  تنظیمات پنل\n'
+  read -r -p "  دامنه پنل (مثلاً panel.example.com): " DOMAIN
+  [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "دامنه معتبر نیست."
+  read -r -p "  ایمیل برای اعلان‌های گواهی (اختیاری، Enter برای رد کردن): " EMAIL
+  if [[ -n "$EMAIL" && ! "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then die "ایمیل معتبر نیست."; fi
+  read -r -p "  نام کاربری مدیر [admin]: " ADMIN_USER
+  ADMIN_USER="${ADMIN_USER:-admin}"
+  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "نام کاربری باید ۳ تا ۳۲ نویسه باشد."
+  printf '  رمز مدیر (Enter = ساخت رمز تصادفی قوی): '
+  read -r -s ADMIN_PASS; printf '\n'
+  if [[ -z "$ADMIN_PASS" ]]; then
+    ADMIN_PASS="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)"
+    info "رمز تصادفی ساخته شد؛ در پایان فقط یک‌بار نمایش داده می‌شود."
+  else
+    [[ ${#ADMIN_PASS} -ge 14 ]] || die "رمز باید حداقل ۱۴ نویسه داشته باشد."
+    printf '  تکرار رمز مدیر: '
+    read -r -s ADMIN_PASS2; printf '\n'
+    [[ "$ADMIN_PASS" == "$ADMIN_PASS2" ]] || die "رمزها یکسان نیستند."
+  fi
+}
+
+check_dns(){
+  log "بررسی انتشار DNS دامنه"
+  local resolved="" i
+  for i in {1..12}; do
+    resolved="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
+    [[ -n "$resolved" ]] && break
+    info "رکورد A هنوز پیدا نشده؛ تلاش $i از ۱۲"
+    sleep 5
+  done
+  [[ -n "$resolved" ]] || die "رکورد A دامنه پیدا نشد."
+  if ! grep -qw "$SERVER_IP" <<< "$resolved"; then
+    die "رکورد A دامنه ($resolved) شامل IP این سرور ($SERVER_IP) نیست. DNS را اصلاح کنید."
+  fi
+  info "✓ دامنه به IP این سرور اشاره می‌کند: $SERVER_IP"
+}
+
+install_packages(){
+  log "نصب پیش‌نیازها"
   apt-get update
-  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-fi
-systemctl enable --now docker nginx
+  DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg nginx certbot python3-certbot-nginx openssl git
+  if ! docker compose version >/dev/null 2>&1; then
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    . /etc/os-release
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  fi
+  systemctl enable --now docker nginx
+  docker compose version
+}
 
-if [[ -e "$APP_DIR" ]]; then
-  die "$APP_DIR از قبل وجود دارد؛ برای جلوگیری از بازنویسی داده‌ها نصب متوقف شد."
-fi
-log "دریافت نسخه آزمایشی V2"
-git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
-cd "$APP_DIR"
-[[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf ]] || die "ساختار پروژه ناقص است."
-
-SESSION_SECRET="$(openssl rand -hex 32)"
-cat > .env <<EOF
+install_application(){
+  log "دریافت کد شاخه آزمایشی"
+  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR از قبل وجود دارد؛ برای جلوگیری از بازنویسی اطلاعات نصب متوقف شد."
+  git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
+  cd "$APP_DIR"
+  [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf ]] || die "ساختار پروژه ناقص است."
+  install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances /etc/openx-backpack
+  SESSION_SECRET="$(openssl rand -hex 32)"
+  cat > .env <<EOF
 ADMIN_USERNAME=$ADMIN_USER
 ADMIN_PASSWORD=$ADMIN_PASS
 SESSION_SECRET=$SESSION_SECRET
@@ -65,24 +127,24 @@ COOKIE_SECURE=true
 ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
 EOF
-chmod 600 .env
-unset ADMIN_PASS ADMIN_PASS2 SESSION_SECRET
+  chmod 600 .env
+  docker compose config -q
+  log "ساخت و اجرای کانتینرها"
+  docker compose up -d --build
+  local ok=false i
+  for i in {1..40}; do
+    if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then ok=true; break; fi
+    sleep 3
+  done
+  [[ "$ok" == true ]] || { docker compose logs --tail=100; die "API پس از ۱۲۰ ثانیه آماده نشد."; }
+}
 
-install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances /etc/openx-backpack
-chmod 755 "$APP_DIR/uninstall-panel.sh"
-
-log "ساخت و اجرای پنل"
-docker compose config -q
-docker compose up -d --build
-HEALTH_OK=false
-for i in {1..40}; do
-  if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then HEALTH_OK=true; break; fi
-  sleep 3
-done
-[[ "$HEALTH_OK" == true ]] || { docker compose logs --tail=100; die "API بالا نیامد؛ گزارش بالا را بررسی کنید."; }
-
-log "تنظیم Nginx"
-cat > "/etc/nginx/sites-available/open-x-panel" <<EOF
+configure_web(){
+  log "پیکربندی Nginx"
+  if [[ -e "$NGINX_SITE" && ! -L "$NGINX_LINK" ]]; then
+    cp -a "$NGINX_SITE" "${NGINX_SITE}.backup.$(date +%Y%m%d%H%M%S)"
+  fi
+  cat > "$NGINX_SITE" <<EOF
 server {
     listen 80;
     server_name $DOMAIN;
@@ -93,20 +155,38 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto \$scheme;
     }
 }
 EOF
-ln -sfn /etc/nginx/sites-available/open-x-panel /etc/nginx/sites-enabled/open-x-panel
-nginx -t
-systemctl reload nginx
-log "دریافت گواهی HTTPS"
-certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$DOMAIN" --redirect
-nginx -t
-systemctl reload nginx
-curl -fsS "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "آزمون HTTPS موفق نبود."
-log "نصب پنل تمام شد: https://$DOMAIN"
-echo "نام کاربری مدیر: $ADMIN_USER"
-echo "رمز همان رمزی است که هنگام نصب وارد کردید."
-echo "مسیر نصب: $APP_DIR"
-echo "BackPack هنوز در این نصب‌کننده پیکربندی خودکار نشده است؛ آن را به‌عنوان قابلیت آماده در نظر نگیرید."
+  ln -sfn "$NGINX_SITE" "$NGINX_LINK"
+  nginx -t
+  systemctl reload nginx
+  log "گرفتن گواهی HTTPS"
+  local args=(--nginx --non-interactive --agree-tos -d "$DOMAIN" --redirect)
+  if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
+  certbot "${args[@]}"
+  nginx -t
+  systemctl reload nginx
+  curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "آزمون HTTPS ناموفق بود."
+}
+
+main(){
+  printf '\n  Open X Panel V2 - نصب‌کننده شاخه آزمایشی\n'
+  printf '  نصب مرحله‌ای با بررسی سرور، DNS و HTTPS\n'
+  syscheck
+  ask_settings
+  check_dns
+  install_packages
+  install_application
+  configure_web
+  log "پایان و بررسی نهایی"
+  printf '\n  ✓ پنل: https://%s\n' "$DOMAIN"
+  printf '  ✓ مدیر: %s\n' "$ADMIN_USER"
+  if [[ -n "$ADMIN_PASS" ]]; then printf '  رمز مدیر: %s\n' "$ADMIN_PASS"; fi
+  printf '  مسیر نصب: %s\n' "$APP_DIR"
+  printf '  مشاهده گزارش: cd %s && docker compose logs -f\n' "$APP_DIR"
+  printf '\n  BackPack هنوز به‌صورت یکپارچه در API پنل نصب نشده است؛ این نسخه آن را آماده بهره‌برداری اعلام نمی‌کند.\n'
+  printf '  حذف محافظه‌کارانه: bash %s/uninstall-panel.sh\n\n' "$APP_DIR"
+}
+main "$@"
