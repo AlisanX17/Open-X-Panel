@@ -587,7 +587,7 @@ async function backpackPage() {
   const reload = () => backpackPage().catch(e => toast(e.message, 'error'));
   S.actions = {
     add: () => formModal({ title: 'افزودن نود BackPack', submitLabel: 'اتصال و ثبت نود', note: 'اگر BackPack نصب نباشد، پنل نسخه رسمی v2.0.0 را از GitHub روی نود نصب می‌کند. رمز SSH به‌صورت رمزنگاری‌شده ذخیره می‌شود.',
-      fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr'},{name:'install_if_missing',type:'checkbox',label:'نصب خودکار BackPack',checkLabel:'در صورت نبودن، نسخه رسمی v2.0.0 نصب شود'}],
+      fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'},{name:'install_if_missing',type:'checkbox',label:'نصب خودکار BackPack',checkLabel:'در صورت نبودن، نسخه رسمی v2.0.0 نصب شود'}],
       values:{ssh_port:22,ssh_username:'root',install_if_missing:true}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);const result=await api('/backpack/nodes',{method:'POST',body:p});m.close();toast(result.installed?'نود متصل و BackPack نصب شد':'نود با موفقیت متصل شد');reload();}}),
     check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
     remove: async id => {const n=nodes.find(x=>x.id===id);if(await confirmBox('نود «'+n.name+'» از پنل حذف شود؟ تونل‌های روی سرور دست‌نخورده می‌مانند.')){await api('/backpack/nodes/'+id,{method:'DELETE'});toast('نود از پنل حذف شد');location.hash='#/backpack';}},
@@ -599,9 +599,9 @@ async function backpackPage() {
         onSubmit:async(p,m)=>{await api('/backpack/pairs',{method:'POST',body:p});m.close();toast('دو تونل جفت شدند');reload();}});
     },
     unpair: async id => {if(await confirmBox('فقط ارتباط مدیریتی این جفت حذف شود؟ تونل‌ها روی سرورها باقی می‌مانند.')){await api('/backpack/pairs/'+id,{method:'DELETE'});toast('جفت حذف شد');reload();}},
-    pairstart: async id => {const r=await api('/backpack/pairs/'+id+'/start',{method:'POST'});toast(r.ok?'هر دو تونل شروع شدند':'یکی از دو سمت ناموفق بود','error');reload();},
-    pairstop: async id => {if(!await confirmBox('هر دو سمت تونل متوقف شوند؟'))return;const r=await api('/backpack/pairs/'+id+'/stop',{method:'POST'});toast(r.ok?'هر دو تونل متوقف شدند':'یکی از دو سمت ناموفق بود','error');reload();},
-    pairrestart: async id => {const r=await api('/backpack/pairs/'+id+'/restart',{method:'POST'});toast(r.ok?'هر دو تونل راه‌اندازی شدند':'یکی از دو سمت ناموفق بود','error');reload();},
+    pairstart: async id => {const r=await api('/backpack/pairs/'+id+'/start',{method:'POST'});toast(r.ok?'هر دو تونل شروع شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
+    pairstop: async id => {if(!await confirmBox('هر دو سمت تونل متوقف شوند؟'))return;const r=await api('/backpack/pairs/'+id+'/stop',{method:'POST'});toast(r.ok?'هر دو تونل متوقف شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
+    pairrestart: async id => {const r=await api('/backpack/pairs/'+id+'/restart',{method:'POST'});toast(r.ok?'هر دو تونل راه‌اندازی شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
     pairlogs: async id => {const r=await api('/backpack/pairs/'+id+'/logs?side=left');alertBox('لاگ سمت اول',r.text||'لاگی ثبت نشده است.');},
     logs: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/logs');alertBox('لاگ '+name,r.text||'لاگی ثبت نشده است.');},
     linktest: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/linktest',{method:'POST'});alertBox('نتیجه تست مسیر',JSON.stringify(r,null,2));},
