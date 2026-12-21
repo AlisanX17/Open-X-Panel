@@ -549,25 +549,48 @@ async function serversPage() {
 /* ---------- BackPack ---------- */
 async function backpackPage() {
   const my = S.nav;
-  const pair = await Promise.all([api('/backpack/status'), api('/backpack/tunnels')]);
+  const data = await api('/backpack/nodes');
   if (my !== S.nav) return;
-  const status = pair[0].node || {}, items = pair[1].items || [];
-  const rows = items.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td><span class="badge ' + (t.active ? 'ok' : 'bad') + '">' + (t.active ? 'فعال' : 'متوقف') + '</span></td><td><span class="badge ' + (t.enabled ? 'ok' : 'mute') + '">' + (t.enabled ? 'فعال' : 'غیرفعال') + '</span></td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' + btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + '</div></td></tr>').join('');
-  view.innerHTML = '<div class="page-head"><div><h2>مدیریت BackPack</h2><p>وضعیت نود متصل و تونل‌های ثبت‌شده؛ عملیات از طریق پروتکل امن BackPack انجام می‌شود.</p></div><button class="btn ghost" type="button" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div>' +
-    '<div class="grid g3" style="margin-bottom:16px">' +
-    kpi('servers', 'نام میزبان', esc(status.hostname || '—'), esc(status.distro || status.os || '')) +
-    kpi('activity', 'نسخه BackPack', esc(status.version || '—'), esc(status.arch || '')) +
-    kpi('online', 'وضعیت نود', 'متصل', 'CPU ' + num(status.cpuPercent) + '٪ · RAM ' + num(status.memPercent) + '٪', 'accent', 't-ok') + '</div>' +
-    '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌ها</h3><p>' + num(items.length) + ' تونل در نود BackPack</p></div></div>' +
-    (items.length ? '<div class="table-wrap"><table><thead><tr><th>نام</th><th>سرویس</th><th>اجرا</th><th>فعال‌سازی</th><th>نقش</th><th>پورت</th><th>عملیات</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyState('هیچ تونلی در این نود پیدا نشد.', 'servers')) + '</div>';
+  const nodes = data.items || [];
+  const selected = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('node')) || (nodes[0]?.id || 0);
+  const node = nodes.find(n => n.id === selected);
+  let status = {}, tunnels = [];
+  if (node) {
+    const pair = await Promise.all([api('/backpack/nodes/' + node.id + '/status'), api('/backpack/nodes/' + node.id + '/tunnels')]);
+    if (my !== S.nav) return;
+    status = pair[0].node || {}; tunnels = pair[1].items || [];
+  }
+  const nodeCards = nodes.map(n => '<div class="card"><div class="card-head"><div><h3>' + esc(n.name) + '</h3><p dir="ltr">' + esc(n.ssh_username) + '@' + esc(n.host) + ':' + num(n.ssh_port) + '</p></div>' +
+    '<span class="badge ' + (n.host_fingerprint ? 'ok' : 'warn') + '">' + (n.host_fingerprint ? 'اثر انگشت ثبت شد' : 'نیازمند اعتماد') + '</span></div>' +
+    '<div class="hint">آخرین اتصال: ' + fmtDateTime(n.last_seen_at) + '</div><div class="actions" style="margin-top:12px">' +
+    '<a class="btn ' + (n.id === selected ? 'primary' : 'ghost') + '" href="#/backpack?node=' + n.id + '">مدیریت نود</a>' +
+    '<button class="btn ghost" type="button" data-act="check" data-id="' + n.id + '">بررسی اتصال</button>' +
+    '<button class="btn danger" type="button" data-act="remove" data-id="' + n.id + '">حذف</button></div></div>').join('');
+  const rows = tunnels.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td>' + activeBadge(t.active) + '</td><td>' + activeBadge(t.enabled) + '</td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' +
+    btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + '</div></td></tr>').join('');
+  view.innerHTML = '<div class="page-head"><div><h2>مدیریت ناوگان BackPack</h2><p>ثبت چند نود با اتصال مستقیم SSH؛ رمزها در دیتابیس به‌صورت رمزنگاری‌شده نگهداری می‌شوند.</p></div>' +
+    '<button class="btn primary" type="button" data-act="add">' + ic('plus') + 'افزودن نود</button></div>' +
+    '<div class="note" style="margin-bottom:16px"><b>نکته امنیتی:</b> برای اتصال، پنل به حساب SSH نود دسترسی دارد. دسترسی root فقط روی سرورهایی بدهید که به پنل اعتماد دارید. اثرانگشت کلید میزبان در اولین اتصال ثبت و در اتصال‌های بعدی کنترل می‌شود؛ پیش از اولین اتصال، هویت سرور را از مسیر مستقل بررسی کنید.</div>' +
+    (nodes.length ? '<div class="grid g2" style="margin-bottom:16px">' + nodeCards + '</div>' : '<div class="card" style="margin-bottom:16px">' + emptyState('هنوز نود BackPack ثبت نشده است.', 'servers') + '</div>') +
+    (node ? '<div class="grid g3" style="margin-bottom:16px">' + kpi('servers', 'نام میزبان', esc(status.hostname || node.name), esc(status.distro || status.os || node.host)) +
+      kpi('activity', 'نسخه BackPack', esc(status.version || '—'), esc(status.arch || '')) +
+      kpi('online', 'وضعیت نود', 'متصل', 'CPU ' + num(status.cpuPercent) + '٪ · RAM ' + num(status.memPercent) + '٪', 'accent', 't-ok') + '</div>' +
+      '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌های ' + esc(node.name) + '</h3><p>' + num(tunnels.length) + ' تونل</p></div><button class="btn ghost" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div>' +
+      (tunnels.length ? '<div class="table-wrap"><table><thead><tr><th>نام</th><th>سرویس</th><th>اجرا</th><th>فعال‌سازی</th><th>نقش</th><th>پورت</th><th>عملیات</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyState('هیچ تونلی در این نود پیدا نشد.', 'servers')) + '</div>' :
+      '<div class="card">' + emptyState('برای مشاهده تونل‌ها یک نود را انتخاب کنید.', 'servers') + '</div>');
+  const reload = () => backpackPage().catch(e => toast(e.message, 'error'));
   S.actions = {
-    refresh: () => backpackPage().catch(e => toast(e.message, 'error')),
-    start: async name => { await api('/backpack/tunnels/' + encodeURIComponent(name) + '/start', {method:'POST'}); toast('تونل شروع شد'); await backpackPage(); },
-    stop: async name => { if (!await confirmBox('تونل «' + name + '» متوقف شود؟')) return; await api('/backpack/tunnels/' + encodeURIComponent(name) + '/stop', {method:'POST'}); toast('تونل متوقف شد'); await backpackPage(); },
-    restart: async name => { if (!await confirmBox('تونل «' + name + '» مجدداً راه‌اندازی شود؟')) return; await api('/backpack/tunnels/' + encodeURIComponent(name) + '/restart', {method:'POST'}); toast('درخواست راه‌اندازی مجدد ارسال شد'); await backpackPage(); },
+    add: () => formModal({ title: 'افزودن نود BackPack', submitLabel: 'اتصال و ثبت نود', note: 'BackPack باید از قبل روی نود نصب شده باشد. حساب SSH و رمز آن فقط برای اتصال استفاده و رمزنگاری‌شده ذخیره می‌شود.',
+      fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'}],
+      values:{ssh_port:22,ssh_username:'root'}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);await api('/backpack/nodes',{method:'POST',body:p});m.close();toast('نود با موفقیت متصل شد');reload();}}),
+    check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
+    remove: async id => {const n=nodes.find(x=>x.id===id);if(await confirmBox('نود «'+n.name+'» از پنل حذف شود؟ تونل‌های روی سرور دست‌نخورده می‌مانند.')){await api('/backpack/nodes/'+id,{method:'DELETE'});toast('نود از پنل حذف شد');location.hash='#/backpack';}},
+    refresh: reload,
+    start: async name => {await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/start',{method:'POST'});toast('تونل شروع شد');reload();},
+    stop: async name => {if(!await confirmBox('تونل «'+name+'» متوقف شود؟'))return;await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/stop',{method:'POST'});toast('تونل متوقف شد');reload();},
+    restart: async name => {if(!await confirmBox('تونل «'+name+'» مجدداً راه‌اندازی شود؟'))return;await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/restart',{method:'POST'});toast('درخواست راه‌اندازی مجدد ارسال شد');reload();},
   };
 }
-
 /* ---------- activity ---------- */
 async function activityPage() {
   const my = S.nav;
