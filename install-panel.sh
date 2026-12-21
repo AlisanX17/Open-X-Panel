@@ -183,6 +183,50 @@ preflight_network(){
   info "OK: GitHub, GHCR, PyPI, repository branch, and both panel images are reachable."
 }
 
+create_runtime_env(){
+  # Compose requires env_file before it can validate the project.
+  # Create it atomically when missing; never overwrite operator settings.
+  if [[ ! -s "$APP_DIR/.env" ]]; then
+    local session_secret env_admin_pass tmp_env
+    session_secret="$(openssl rand -hex 32)"
+    env_admin_pass=\${ADMIN_PASS//\\/\\\\}
+    env_admin_pass=\${env_admin_pass//\'/\\\'}
+    tmp_env="$(mktemp "$APP_DIR/.env.XXXXXX")"
+    cat > "$tmp_env" <<EOF
+ADMIN_USERNAME='$ADMIN_USER'
+ADMIN_PASSWORD='$env_admin_pass'
+SESSION_SECRET='$session_secret'
+COOKIE_SECURE=true
+ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
+TRUST_CF_HEADER=false
+EOF
+    chmod 600 "$tmp_env"
+    mv -f "$tmp_env" "$APP_DIR/.env"
+    info "Created secure .env automatically."
+  else
+    chmod 600 "$APP_DIR/.env"
+    info "Existing .env detected; preserving it."
+  fi
+
+  local missing=()
+  for key in ADMIN_USERNAME ADMIN_PASSWORD SESSION_SECRET; do
+    if ! grep -Eq "^'\${key}'=" "$APP_DIR/.env" && ! grep -Eq "^\${key}=" "$APP_DIR/.env"; then
+      missing+=("$key")
+    fi
+  done
+  (("\${#missing[@]}" == 0)) || die ".env is missing required settings: \${missing[*]}. Existing file was preserved."
+}
+
+validate_compose_config(){
+  log "Validating Docker Compose configuration"
+  if ! docker compose config -q; then
+    warn "Compose validation failed; checking runtime environment file."
+    if [[ ! -s "$APP_DIR/.env" ]]; then create_runtime_env; fi
+    docker compose config -q || die "Docker Compose configuration is invalid. No containers were started. Run: cd $APP_DIR && docker compose config"
+  fi
+  info "OK: Docker Compose configuration is valid."
+}
+
 install_application(){
   log "Downloading application source"
   [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; stopping to protect existing installation data."
@@ -197,21 +241,9 @@ install_application(){
   fi
   chown root:10001 /etc/openx-backpack/node-encryption.key
   chmod 0640 /etc/openx-backpack/node-encryption.key
-  SESSION_SECRET="$(openssl rand -hex 32)"
-  local env_admin_pass
-  env_admin_pass=${ADMIN_PASS//\\/\\\\}
-  env_admin_pass=${env_admin_pass//\'/\\\'}
-  cat > .env <<EOF
-ADMIN_USERNAME='$ADMIN_USER'
-ADMIN_PASSWORD='$env_admin_pass'
-SESSION_SECRET='$SESSION_SECRET'
-COOKIE_SECURE=true
-ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
-TRUST_CF_HEADER=false
-EOF
-  chmod 600 .env
+  create_runtime_env
   chmod 755 "$APP_DIR/uninstall-panel.sh"
-  docker compose config -q
+  validate_compose_config
   log "Starting prebuilt panel containers"
   docker compose pull
   docker compose up -d
