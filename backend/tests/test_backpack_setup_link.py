@@ -12,7 +12,7 @@ class SetupLinkApplyTests(unittest.TestCase):
         self.assertEqual(result, "applied")
         remote.assert_awaited_once_with(
             7,
-            "backpack link apply 'backpack://2.example-link-with+symbols'",
+            "backpack link apply backpack://2.example-link-with+symbols",
             timeout=180,
         )
 
