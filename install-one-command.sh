@@ -32,9 +32,22 @@ purple_logo
 [[ -r /etc/os-release ]] || die "Unable to detect the operating system."
 . /etc/os-release
 [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]] || die "Only Ubuntu 22.04 and 24.04 are supported."
-command -v curl >/dev/null 2>&1 || die "curl is not installed."
-command -v ss >/dev/null 2>&1 || die "iproute2 is not installed."
-command -v openssl >/dev/null 2>&1 || die "openssl is not installed."
+# Install the tiny bootstrap toolset before any interactive setup.
+if ! command -v curl >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
+  say "Installing base system prerequisites..."
+  apt-get update || die "APT update failed. Check Ubuntu repositories and outbound network."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y curl iproute2 openssl ca-certificates git || die "Could not install base prerequisites."
+fi
+command -v curl >/dev/null 2>&1 || die "curl is still unavailable after prerequisite installation."
+command -v ss >/dev/null 2>&1 || die "iproute2 is still unavailable after prerequisite installation."
+command -v openssl >/dev/null 2>&1 || die "openssl is still unavailable after prerequisite installation."
+command -v git >/dev/null 2>&1 || die "git is still unavailable after prerequisite installation."
+
+say "Checking installer download endpoints..."
+curl -fsSIL --connect-timeout 8 --max-time 20 https://raw.githubusercontent.com/ >/dev/null || die "Cannot reach GitHub raw file hosting."
+curl -fsSIL --connect-timeout 8 --max-time 20 "$BP_INSTALL_URL" >/dev/null || die "Cannot download the official BackPack installer."
+curl -fsSIL --connect-timeout 8 --max-time 20 "$PANEL_INSTALL_URL" >/dev/null || die "Cannot download the Open-X-Panel installer."
+say "Base prerequisites and installer download endpoints are ready."
 
 RAM_MB="$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)"
 FREE_MB="$(df -Pm / | awk 'NR==2 {print $4}')"
