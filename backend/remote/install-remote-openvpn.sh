@@ -138,13 +138,13 @@ persist-tun
 user nobody
 group nogroup
 management 127.0.0.1 ${MGMT_PORT} ${MGMT_PW}
-management-client-user root
-management-client-group root
 client-config-dir ${OVPN_DIR}/ccd
 status ${STATE_DIR}/status.log
 verb 3
 EOF
 install -d -m 755 "$OVPN_DIR/ccd"
+# OpenVPN drops privileges and must still traverse the directory to read CRL/CCD.
+chmod 711 "$OVPN_DIR"
 chmod 600 "$OVPN_DIR/server.conf"
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-openx-remote-vpn.conf
@@ -164,8 +164,7 @@ Type=simple
 ExecStart=/usr/sbin/openvpn --config ${OVPN_DIR}/server.conf
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
 NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
