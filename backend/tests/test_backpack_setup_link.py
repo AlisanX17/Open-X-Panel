@@ -23,7 +23,7 @@ class SetupLinkApplyTests(unittest.TestCase):
         apply_setup_link_sync(7, link)
         remote.assert_awaited_once_with(
             7,
-            "backpack link apply 'backpack://2.value; touch /tmp/not-run'",
+            "backpack link apply 'backpack://2.value;touch/tmp/not-run'",
             timeout=180,
         )
 
