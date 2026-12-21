@@ -171,9 +171,20 @@ EOF
   curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "آزمون HTTPS ناموفق بود."
 }
 
+bootstrap(){
+  [[ $EUID -eq 0 ]] || die "اسکریپت را با root اجرا کنید."
+  . /etc/os-release
+  [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]] || die "فقط Ubuntu 22.04 و 24.04 پشتیبانی می‌شود."
+  if ! command -v curl >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl iproute2 ca-certificates
+  fi
+}
+
 main(){
   printf '\n  Open X Panel V2 - نصب‌کننده شاخه آزمایشی\n'
   printf '  نصب مرحله‌ای با بررسی سرور، DNS و HTTPS\n'
+  bootstrap
   syscheck
   ask_settings
   check_dns
