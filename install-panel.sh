@@ -13,6 +13,8 @@ ADMIN_USER=""
 ADMIN_PASS=""
 SERVER_IP=""
 EMAIL=""
+WEB_PORT=""
+TLS_AVAILABLE=false
 
 log(){ printf '\n\033[1;36m[ %02d ]\033[0m %s\n' "$((++STEP))" "$*"; }
 info(){ printf '      %s\n' "$*"; }
@@ -39,21 +41,44 @@ syscheck(){
   info "Root free space: ${disk} MB"
   (( ram >= 1024 )) || warn "RAM is below 1 GB; the panel build may run out of memory."
   (( disk >= 3000 )) || warn "Less than 3 GB of free disk space is available."
-  ip="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org 2>/dev/null || true)"
-  [[ -n "$ip" ]] && info "Public IP: $ip" || { warn "Could not detect the public IP address."; bad=1; }
-  for port in 80 443 8000 8088; do
+  ip="$(curl -4fsS --connect-timeout 5 --max-time 8 https://api.ipify.org 2>/dev/null || true)"
+  if [[ -n "$ip" ]]; then
+    info "Public IP: $ip"
+  else
+    warn "Public IP detection failed; domain DNS will be checked without an IP comparison."
+  fi
+  SERVER_IP="$ip"
+
+  for port in 8000 8088; do
     holder="$(ss -Hltn "sport = :$port" 2>/dev/null | head -1 || true)"
     if [[ -n "$holder" ]]; then
-      if [[ "$port" == 80 || "$port" == 443 ]]; then
-        info "Port $port is in use; Nginx will be checked before configuration."
-      else
-        warn "Internal port $port is already occupied; a conflict may occur."
-        bad=1
-      fi
-    else info "OK: Port $port is available"; fi
+      warn "Required internal port $port is already occupied."
+      bad=1
+    else
+      info "OK: Internal port $port is available"
+    fi
   done
+
+  WEB_PORT=""
+  for port in 80 8080 8081 8443 8888 9000 10080 18080 20080; do
+    if ! ss -Hltun "sport = :$port" 2>/dev/null | grep -q .; then
+      WEB_PORT="$port"
+      break
+    fi
+  done
+  [[ -n "$WEB_PORT" ]] || { warn "No available web port found in the automatic port list."; bad=1; }
+  if [[ -n "$WEB_PORT" ]]; then
+    info "Selected web port automatically: $WEB_PORT"
+    if [[ "$WEB_PORT" == 80 ]] && ! ss -Hltn "sport = :443" 2>/dev/null | grep -q .; then
+      TLS_AVAILABLE=true
+      info "Ports 80 and 443 are available; automatic HTTPS can be configured."
+    else
+      warn "Using alternate web port $WEB_PORT. Automatic Let's Encrypt HTTPS will be skipped."
+      warn "Open TCP port $WEB_PORT in the provider firewall/security group."
+    fi
+  fi
+
   [[ $bad -eq 0 ]] || die "Initial checks failed. Resolve the issues above before installing."
-  SERVER_IP="$ip"
 }
 
 ask_settings(){
@@ -94,10 +119,15 @@ check_dns(){
     sleep 5
   done
   [[ -n "$resolved" ]] || die "Domain A record was not found."
-  if ! grep -qw "$SERVER_IP" <<< "$resolved"; then
-    die "Domain A record ($resolved) does not include this server IP ($SERVER_IP). Fix DNS and retry."
+  if [[ -n "$SERVER_IP" ]]; then
+    if ! grep -qw "$SERVER_IP" <<< "$resolved"; then
+      die "Domain A record ($resolved) does not include this server IP ($SERVER_IP). Fix DNS and retry."
+    fi
+    info "OK: Domain resolves to this server IP: $SERVER_IP"
+  else
+    warn "Public IP could not be verified automatically. Confirm that the domain A record points to this server."
+    info "Domain A record found: $resolved"
   fi
-  info "OK: Domain resolves to this server IP: $SERVER_IP"
 }
 
 install_packages(){
@@ -162,7 +192,7 @@ configure_web(){
   cat > "$NGINX_SITE" <<EOF
 # Managed by Open X Panel installer
 server {
-    listen 80;
+    listen $WEB_PORT;
     server_name $DOMAIN;
     client_max_body_size 10m;
     location / {
@@ -178,13 +208,19 @@ EOF
   ln -sfn "$NGINX_SITE" "$NGINX_LINK"
   nginx -t
   systemctl reload nginx
-  log "Obtaining HTTPS certificate"
-  local args=(--nginx --non-interactive --agree-tos -d "$DOMAIN" --redirect)
-  if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
-  certbot "${args[@]}"
-  nginx -t
-  systemctl reload nginx
-  curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "HTTPS health check failed."
+  if [[ "$TLS_AVAILABLE" == true ]]; then
+    log "Obtaining HTTPS certificate"
+    local args=(--nginx --non-interactive --agree-tos -d "$DOMAIN" --redirect)
+    if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
+    certbot "${args[@]}"
+    nginx -t
+    systemctl reload nginx
+    curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "HTTPS health check failed."
+  else
+    warn "HTTPS was not configured because the standard validation ports are unavailable."
+    warn "The panel is currently reachable over HTTP only; protect access with a trusted TLS proxy or configure HTTPS separately."
+    curl -fsS --max-time 15 "http://127.0.0.1:$WEB_PORT/api/health" | grep -q '"status":"ok"' || die "HTTP health check failed on selected port $WEB_PORT."
+  fi
   curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "Internal web server check failed."
   docker compose ps --status running | grep -q openx-panel-api || die "API container is not running."
   docker compose ps --status running | grep -q openx-panel-web || die "Web container is not running."
@@ -212,7 +248,11 @@ main(){
   install_application
   configure_web
   log "Final checks"
-  printf '\n  Panel: https://%s\n' "$DOMAIN"
+  if [[ "$TLS_AVAILABLE" == true ]]; then
+    printf '\n  Panel: https://%s\n' "$DOMAIN"
+  else
+    printf '\n  Panel: http://%s:%s\n' "$DOMAIN" "$WEB_PORT"
+  fi
   printf '  Admin: %s\n' "$ADMIN_USER"
   if [[ -n "$ADMIN_PASS" ]]; then printf '  Admin password: %s\n' "$ADMIN_PASS"; fi
   printf '  Install directory: %s\n' "$APP_DIR"
