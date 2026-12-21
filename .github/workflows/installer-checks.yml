@@ -26,6 +26,8 @@ jobs:
           severity: warning
           ignore_paths: .git
       - name: Validate Compose
-        run: docker compose -f docker-compose.yml config -q
+        run: |
+          printf '%s\n' 'ADMIN_USERNAME=ciadmin' 'ADMIN_PASSWORD=ci-only-test-password-123' 'SESSION_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' 'COOKIE_SECURE=true' 'ALLOWED_HOSTS=localhost,127.0.0.1' 'TRUST_CF_HEADER=false' > .env
+          docker compose -f docker-compose.yml config -q
       - name: Build API image
         run: docker build -t openx-panel-api:test ./backend
