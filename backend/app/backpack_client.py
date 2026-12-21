@@ -187,7 +187,9 @@ async def run_agent_rpc(node_id: int, method: str, path: str, body: dict | None 
         raise BackpackError("Agent path is invalid")
     payload = json.dumps({"method": method, "path": path, "body": body or {}}, separators=(",", ":"))
     last_error = "Agent سرور خارج در دسترس نیست"
-    for attempt in range(5):
+    # Only reads are retried; repeating a write after a lost response may apply it twice.
+    attempts = 5 if method == "GET" else 1
+    for attempt in range(attempts):
         try:
             out = await _run_remote(node_id, "python3 /opt/openx-remote-agent/remote-rpc.py",
                                     input_data=payload + "\n", timeout=timeout)
@@ -201,7 +203,7 @@ async def run_agent_rpc(node_id: int, method: str, path: str, body: dict | None 
                 break
         except (BackpackError, ValueError, KeyError, json.JSONDecodeError) as exc:
             last_error = str(exc)[:300] or last_error
-        if attempt < 4:
+        if attempt < attempts - 1:
             await asyncio.sleep(1)
     raise BackpackError(last_error)
 
