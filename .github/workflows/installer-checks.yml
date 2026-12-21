@@ -36,7 +36,7 @@ jobs:
       - name: Validate Python syntax and crypto dependency
         run: |
           python -m compileall -q backend/app
-          python -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print("AES-GCM available")'
+          docker run --rm --entrypoint python openx-panel-api:test -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print("AES-GCM available")'
       - name: Verify migrations in API image
         run: |
           docker run --rm --entrypoint sh openx-panel-api:test -c 'test -f /srv/app/migrations/001_baseline.sql && test -f /srv/app/migrations/004_multi_server.sql && test -f /srv/app/migrations/005_backpack_fleet.sql'
