@@ -4,7 +4,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
-COPY migrations ./app/migrations
+COPY migrations ./migrations
 RUN useradd --system --uid 10001 appuser && mkdir -p /data && chown -R appuser:appuser /srv /data
 USER appuser
 EXPOSE 8000
