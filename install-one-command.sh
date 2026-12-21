@@ -86,7 +86,13 @@ case "$ROLE" in
   1)
     say "The panel installer will automatically select an available web port and will not take over occupied Nginx ports."
     say "Step 1/3: Installing Open X Panel"
-    [[ ! -e /opt/open-x-panel ]] || die "/opt/open-x-panel already exists; stopping to protect existing panel data."
+    if [[ -e /opt/open-x-panel ]]; then
+      [[ -d /opt/open-x-panel/.git ]] || die "/opt/open-x-panel exists but is not a Git checkout; it was left untouched."
+      EXISTING_REMOTE="$(git -C /opt/open-x-panel remote get-url origin 2>/dev/null || true)"
+      EXISTING_BRANCH="$(git -C /opt/open-x-panel branch --show-current 2>/dev/null || true)"
+      [[ "$EXISTING_REMOTE" == "https://github.com/AlisanX17/Open-X-Panel.git" && "$EXISTING_BRANCH" == "release/v2.0.0-one-command" ]] || die "Existing /opt/open-x-panel is not the expected checkout/branch; it was left untouched."
+      say "Matching interrupted panel checkout found; resuming without deleting existing files or .env."
+    fi
     [[ ! -e /etc/nginx/sites-available/open-x-panel ]] || die "Open X Nginx configuration already exists."
     curl -fsSL "$PANEL_INSTALL_URL" -o "$TMP_DIR/install-panel.sh"
     [[ -s "$TMP_DIR/install-panel.sh" ]] || die "Failed to download the panel installer."
