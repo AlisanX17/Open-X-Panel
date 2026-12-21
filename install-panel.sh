@@ -14,6 +14,8 @@ ADMIN_PASS=""
 SERVER_IP=""
 EMAIL=""
 WEB_PORT=""
+API_HOST_PORT=""
+WEB_HOST_PORT=""
 TLS_AVAILABLE=false
 
 log(){ printf '\n\033[1;36m[ %02d ]\033[0m %s\n' "$((++STEP))" "$*"; }
@@ -49,18 +51,22 @@ syscheck(){
   fi
   SERVER_IP="$ip"
 
-  for port in 8000 8088; do
-    holder="$(ss -Hltn "sport = :$port" 2>/dev/null | head -1 || true)"
-    if [[ -n "$holder" ]]; then
-      warn "Required internal port $port is already occupied."
-      bad=1
-    else
-      info "OK: Internal port $port is available"
-    fi
+  # Docker publishes only loopback ports. Pick two free host ports instead of
+  # failing when another service already uses the defaults.
+  local candidate
+  for candidate in $(seq 18000 18999); do
+    if ! ss -H -lntup "sport = :$candidate" 2>/dev/null | grep -q .; then API_HOST_PORT="$candidate"; break; fi
   done
+  for candidate in $(seq 19000 19999); do
+    if ! ss -H -lntup "sport = :$candidate" 2>/dev/null | grep -q .; then WEB_HOST_PORT="$candidate"; break; fi
+  done
+  [[ -n "$API_HOST_PORT" ]] || { warn "No free API host port found."; bad=1; }
+  [[ -n "$WEB_HOST_PORT" ]] || { warn "No free Web host port found."; bad=1; }
+  [[ -z "$API_HOST_PORT" ]] || info "Selected API loopback port: $API_HOST_PORT"
+  [[ -z "$WEB_HOST_PORT" ]] || info "Selected Web loopback port: $WEB_HOST_PORT"
 
   WEB_PORT=""
-  for port in 80 8080 8081 8443 8888 9000 10080 18080 20080; do
+  for port in 80 $(seq 8080 8190) 8443 8888 9000 10080 $(seq 20080 20100); do
     if ! ss -Hltun "sport = :$port" 2>/dev/null | grep -q .; then
       WEB_PORT="$port"
       break
@@ -206,15 +212,22 @@ SESSION_SECRET='$session_secret'
 COOKIE_SECURE=true
 ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
+API_HOST_PORT=$API_HOST_PORT
+WEB_HOST_PORT=$WEB_HOST_PORT
 EOF
     chmod 600 "$tmp_env"
     mv -f "$tmp_env" "$APP_DIR/.env"
     info "Created secure .env automatically."
   else
     chmod 600 "$APP_DIR/.env"
-    info "Existing .env detected; preserving it."
+    if ! grep -q '^API_HOST_PORT=' "$APP_DIR/.env"; then printf '\nAPI_HOST_PORT=%s\n' "$API_HOST_PORT" >> "$APP_DIR/.env"; fi
+    if ! grep -q '^WEB_HOST_PORT=' "$APP_DIR/.env"; then printf 'WEB_HOST_PORT=%s\n' "$WEB_HOST_PORT" >> "$APP_DIR/.env"; fi
+    info "Existing .env detected; preserving its existing values."
   fi
 
+  API_HOST_PORT="$(sed -n 's/^API_HOST_PORT=//p' "$APP_DIR/.env" | tail -1)"
+  WEB_HOST_PORT="$(sed -n 's/^WEB_HOST_PORT=//p' "$APP_DIR/.env" | tail -1)"
+  [[ "$API_HOST_PORT" =~ ^[0-9]{1,5}$ && "$WEB_HOST_PORT" =~ ^[0-9]{1,5}$ ]] || die ".env host port settings are invalid."
   local missing=()
   for key in ADMIN_USERNAME ADMIN_PASSWORD SESSION_SECRET; do
     if ! grep -Eq "^'${key}'=" "$APP_DIR/.env" && ! grep -Eq "^${key}=" "$APP_DIR/.env"; then
@@ -262,10 +275,52 @@ install_application(){
   docker compose up -d
   local ok=false i
   for i in {1..40}; do
-    if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then ok=true; break; fi
+    if curl -fsS "http://127.0.0.1:${API_HOST_PORT}/api/health" -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then ok=true; break; fi
     sleep 3
   done
   [[ "$ok" == true ]] || { docker compose logs --tail=100; die "API did not become ready within 120 seconds."; }
+}
+
+ensure_openx_nginx_include(){
+  local conf=/etc/nginx/nginx.conf include_line="    include /etc/nginx/sites-enabled/open-x-panel;"
+  # If a pre-existing wildcard already loads this exact site, do not add a duplicate.
+  if nginx -T 2>/dev/null | grep -Fq "# configuration file /etc/nginx/sites-enabled/open-x-panel:"; then
+    return 0
+  fi
+  cp -a "$conf" "$conf.openx-backup"
+  python3 - "$conf" "$include_line" <<'PY'
+import re,sys,tempfile,os
+path,line=sys.argv[1],sys.argv[2]
+text=open(path,encoding="utf-8").read()
+if re.search(r'(?m)^[ \t]*include[ \t]+/etc/nginx/sites-enabled/open-x-panel;[ \t]*$',text):
+    raise SystemExit(0)
+matches=list(re.finditer(r'(?m)^[ \t]*http[ \t]*\{',text))
+if not matches:
+    raise SystemExit("Nginx http{} block not found")
+m=matches[0]; depth=1; quote=None; esc=False; comment=False; end=None
+for i in range(m.end(),len(text)):
+    c=text[i]
+    if comment:
+        if c=="\n": comment=False
+        continue
+    if quote:
+        if esc: esc=False
+        elif c=="\\": esc=True
+        elif c==quote: quote=None
+        continue
+    if c=="#": comment=True
+    elif c in ("'",'"'): quote=c
+    elif c=="{": depth+=1
+    elif c=="}":
+        depth-=1
+        if depth==0: end=i; break
+if end is None: raise SystemExit("Unclosed Nginx http{} block")
+updated=text[:end]+line+"\n"+text[end:]
+fd,tmp=tempfile.mkstemp(prefix=".nginx-openx-",dir=os.path.dirname(path))
+with os.fdopen(fd,"w",encoding="utf-8") as f: f.write(updated)
+os.chmod(tmp,os.stat(path).st_mode & 0o777)
+os.replace(tmp,path)
+PY
 }
 
 configure_web(){
@@ -278,18 +333,31 @@ server {
     server_name $DOMAIN;
     client_max_body_size 10m;
     location / {
-        proxy_pass http://127.0.0.1:8088;
+        proxy_pass http://127.0.0.1:${WEB_HOST_PORT};
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 15s;
+        proxy_send_timeout 1000s;
+        proxy_read_timeout 1000s;
     }
 }
 EOF
   ln -sfn "$NGINX_SITE" "$NGINX_LINK"
-  nginx -t
-  systemctl reload nginx
+  if ! ensure_openx_nginx_include || ! nginx -t; then
+    [[ -f /etc/nginx/nginx.conf.openx-backup ]] && cp -a /etc/nginx/nginx.conf.openx-backup /etc/nginx/nginx.conf
+    rm -f "$NGINX_LINK" "$NGINX_SITE" /etc/nginx/nginx.conf.openx-backup
+    die "Nginx validation failed; Open X configuration was rolled back."
+  fi
+  if ! systemctl reload nginx; then
+    [[ -f /etc/nginx/nginx.conf.openx-backup ]] && cp -a /etc/nginx/nginx.conf.openx-backup /etc/nginx/nginx.conf
+    rm -f "$NGINX_LINK" "$NGINX_SITE" /etc/nginx/nginx.conf.openx-backup
+    nginx -t && systemctl reload nginx || true
+    die "Nginx reload failed; Open X configuration was rolled back."
+  fi
+  rm -f /etc/nginx/nginx.conf.openx-backup
   if [[ "$TLS_AVAILABLE" == true ]]; then
     log "Obtaining HTTPS certificate"
     local args=(--nginx --non-interactive --agree-tos -d "$DOMAIN" --redirect)
@@ -303,7 +371,7 @@ EOF
     warn "The panel is currently reachable over HTTP only; protect access with a trusted TLS proxy or configure HTTPS separately."
     curl -fsS --max-time 15 "http://127.0.0.1:$WEB_PORT/api/health" | grep -q '"status":"ok"' || die "HTTP health check failed on selected port $WEB_PORT."
   fi
-  curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "Internal web server check failed."
+  curl -fsS --max-time 15 "http://127.0.0.1:${WEB_HOST_PORT}/" >/dev/null || die "Internal web server check failed."
   docker compose ps --status running | grep -q openx-panel-api || die "API container is not running."
   docker compose ps --status running | grep -q openx-panel-web || die "Web container is not running."
   if [[ "$TLS_AVAILABLE" == true ]]; then

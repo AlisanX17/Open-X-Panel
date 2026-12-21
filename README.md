@@ -37,3 +37,26 @@ bash install-panel.sh
 ## شاخه آزمایشی
 
 این دستور از شاخه release/v2.0.0-installer استفاده می‌کند و تغییری در شاخه main ایجاد نمی‌کند. این نسخه هنوز روی VPS تمیز Ubuntu به‌صورت سرتاسری آزمون نشده است؛ پیش از استفاده روی سرور اصلی، ابتدا آن را روی VPS آزمایشی اجرا کنید.
+
+
+## Remote OpenVPN node (outside server)
+
+1. Add the outside VPS in **BackPack → Add node** using SSH root credentials. The host-key fingerprint is pinned on first connection; verify it independently.
+2. On that node card, choose **Install OpenVPN**. The panel installs a dedicated OpenVPN instance under `/etc/openvpn/server/openx`, a separate Agent service, and an SSH stdio bridge. Existing OpenVPN/BackPack services and their directories are not overwritten.
+3. The panel manages remote users and pulls online/usage state over the existing pinned SSH connection. No public Agent management port is opened.
+4. Open the selected UDP/TCP VPN port in the provider firewall/security group. The installer adds only its own host iptables rules.
+5. To remove the remote VPN, delete its users first, then use **Servers → Remove outside server**. The dedicated Open-X instance is removed; packages and unrelated services remain.
+
+Universal entry points (run as root on either server):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install-one-command.sh)
+```
+
+Remove only the Open-X-managed panel or remote VPN instance:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install-one-command.sh) --uninstall
+```
+
+The installer detects the selected role. The uninstaller detects the panel host or remote VPN host and runs the matching scoped uninstaller.

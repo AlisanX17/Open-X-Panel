@@ -2,6 +2,11 @@
 set -Eeuo pipefail
 umask 077
 
+if [[ "${1:-}" == "--uninstall" ]]; then
+  curl -fsSL "https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/uninstall-one-command.sh" | bash
+  exit $?
+fi
+
 # Open X Panel + BackPack guided two-server installer.
 # Run once on Iran (panel + Iran endpoint), then once on outside (Kharej endpoint).
 BP_REF="v2.0.0"
@@ -112,6 +117,10 @@ In the menu, select:
 The tunnel port must be available on the outside server. Only enter destination ports
 for services that are actually listening on the Iran server.
 Copy the Setup Link at the end; it is required on the outside server.
+After applying the link on the outside server, return to this panel:
+  BackPack -> Add node (enter the outside server SSH credentials)
+  On that node choose "Install OpenVPN".
+The panel will install the dedicated OpenVPN server and connect its Agent over pinned SSH.
 
 INFO
     exec backpack
@@ -126,6 +135,13 @@ INFO
     backpack link apply "$LINK"
     say "Configuration applied. Check tunnel status with:"
     printf '  backpack tunnel list\n'
+    cat <<'INFO'
+
+Next, in the Iran panel:
+  BackPack -> Add node (enter this outside server's SSH credentials)
+  On the node card choose "Install OpenVPN".
+The panel will provision the dedicated VPN instance and attach its Remote Agent.
+INFO
     ;;
   *)
     die "Invalid selection; enter 1 or 2."
