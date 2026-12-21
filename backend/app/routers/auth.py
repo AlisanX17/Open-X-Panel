@@ -12,6 +12,17 @@ from ..security import (DUMMY_HASH, check_password_strength, client_ip, current_
 router = APIRouter(tags=["auth"])
 
 
+def _secure_cookie(request: Request) -> bool:
+    """Set Secure only when the externally visible request is HTTPS.
+
+    Uvicorn is started with --proxy-headers, so request.url.scheme reflects
+    the trusted reverse-proxy X-Forwarded-Proto value. This also allows the
+    documented plain-HTTP development/alternate-port setup to retain a
+    session instead of silently dropping a Secure cookie.
+    """
+    return request.url.scheme.lower() == "https"
+
+
 class LoginInput(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
@@ -63,7 +74,7 @@ def logout(request: Request, response: Response, admin: dict = Depends(current_a
     with tx() as db:
         db.execute("DELETE FROM sessions WHERE token_hash=?", (token_digest(token),))
         audit(db, admin["username"], "logout", "خروج مدیر", client_ip(request))
-    response.delete_cookie("ox_session", path="/", httponly=True, secure=config.COOKIE_SECURE, samesite="strict")
+    response.delete_cookie("ox_session", path="/", httponly=True, secure=_secure_cookie(request), samesite="strict")
     return {"ok": True}
 
 
