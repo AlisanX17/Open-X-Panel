@@ -13,7 +13,7 @@ from .db import now_iso, tx
 
 ALLOWED_OPS = {"hello", "list", "status", "apply", "settings", "logs", "linktest", "start", "stop", "restart"}
 REMOTE_COMMAND = "backpack node exec -"
-INSTALL_COMMAND = String.raw`f="$(mktemp)" || exit 1; if curl -fsSL "https://raw.githubusercontent.com/AminMGMT/BackPack/v2.0.0/install.sh" -o "$f" && [ -s "$f" ]; then bash "$f" </dev/null 2>&1; rc=$?; else rc=1; fi; rm -f "$f"; exit $rc`
+INSTALL_COMMAND = "f=\"$(mktemp)\" || exit 1; if curl -fsSL \"https://raw.githubusercontent.com/AminMGMT/BackPack/v2.0.0/install.sh\" -o \"$f\" && [ -s \"$f\" ]; then bash \"$f\" </dev/null 2>&1; rc=$?; else rc=1; fi; rm -f \"$f\"; exit $rc"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
