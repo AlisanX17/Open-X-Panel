@@ -6,12 +6,19 @@ services:
     env_file: .env
     environment:
       DATA_DIR: /data
+      BACKPACK_HOST: ${BACKPACK_HOST:-host.docker.internal}
+      BACKPACK_PORT: ${BACKPACK_PORT:-22222}
+      BACKPACK_USERNAME: ${BACKPACK_USERNAME:-openx-backpack}
+      BACKPACK_KEY: /backpack-keys/id_ed25519
+      BACKPACK_KNOWN_HOSTS: /backpack-keys/known_hosts
     volumes:
       - openx-data:/data
       - /var/lib/openx-agent/run:/agent:ro
       - /var/lib/openx-agent/instances:/agent-instances:ro
       - /etc/openx-agent/instances:/agent-configs:ro
       - /etc/openx-backpack:/backpack-keys:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8000:8000"
     read_only: true
