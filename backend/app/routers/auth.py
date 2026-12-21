@@ -65,7 +65,7 @@ def logout(request: Request, response: Response, admin: dict = Depends(current_a
     with tx() as db:
         db.execute("DELETE FROM sessions WHERE token_hash=?", (token_digest(token),))
         audit(db, admin["username"], "logout", "خروج مدیر", client_ip(request))
-    response.delete_cookie("ox_session", path="/", httponly=True, secure=config.COOKIE_SECURE, samesite="strict")
+    response.delete_cookie("ox_session", path="/", httponly=True, secure=cookie_secure(request), samesite="strict")
     return {"ok": True}
 
 
