@@ -1,0 +1,58 @@
+name: Publish Open-X Panel images
+
+on:
+  push:
+    branches:
+      - release/v2.0.0-one-command
+    paths:
+      - "backend/**"
+      - "assets/**"
+      - "index.html"
+      - "frontend-nginx.conf"
+      - "Dockerfile.frontend"
+      - ".github/workflows/publish-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set lowercase image owner
+        id: owner
+        run: echo "name=$(echo '${GITHUB_REPOSITORY_OWNER}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push API
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/open-x-panel-api:latest
+            ghcr.io/${{ steps.owner.outputs.name }}/open-x-panel-api:${{ github.sha }}
+
+      - name: Build and push Web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.frontend
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/open-x-panel-web:latest
+            ghcr.io/${{ steps.owner.outputs.name }}/open-x-panel-web:${{ github.sha }}
