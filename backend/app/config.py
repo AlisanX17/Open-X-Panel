@@ -6,7 +6,7 @@ APP_VERSION = "2.0.0"
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
 DB_PATH = DATA_DIR / "openx.db"
 BACKUP_DIR = DATA_DIR / "backups"
-MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"\nBACKPACK_KEY_FILE = Path(os.getenv("BACKPACK_KEY_FILE", "/backpack-keys/node-encryption.key"))
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
