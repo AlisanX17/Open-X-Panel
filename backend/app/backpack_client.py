@@ -65,3 +65,7 @@ async def call_node(op: str, body: dict | None = None):
         raise
     except (asyncssh.Error, OSError, asyncio.TimeoutError, ValueError, json.JSONDecodeError) as exc:
         raise BackpackError("ارتباط امن با نود BackPack برقرار نشد") from exc
+
+
+def call_node_sync(op: str, body: dict | None = None):
+    return asyncio.run(call_node(op, body))
