@@ -94,7 +94,7 @@ case "$ROLE" in
       say "Matching interrupted panel checkout found; resuming without deleting existing files or .env."
     fi
     [[ ! -e /etc/nginx/sites-available/open-x-panel ]] || die "Open X Nginx configuration already exists."
-    curl -fsSL "$PANEL_INSTALL_URL" -o "$TMP_DIR/install-panel.sh"
+    curl -fsSL "${PANEL_INSTALL_URL}?nocache=$(date +%s)" -o "$TMP_DIR/install-panel.sh"
     [[ -s "$TMP_DIR/install-panel.sh" ]] || die "Failed to download the panel installer."
     bash "$TMP_DIR/install-panel.sh"
 
