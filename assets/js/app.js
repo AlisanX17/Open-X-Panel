@@ -602,9 +602,12 @@ async function backpackPage() {
     pairstart: async id => {const r=await api('/backpack/pairs/'+id+'/start',{method:'POST'});toast(r.ok?'هر دو تونل شروع شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
     pairstop: async id => {if(!await confirmBox('هر دو سمت تونل متوقف شوند؟'))return;const r=await api('/backpack/pairs/'+id+'/stop',{method:'POST'});toast(r.ok?'هر دو تونل متوقف شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
     pairrestart: async id => {const r=await api('/backpack/pairs/'+id+'/restart',{method:'POST'});toast(r.ok?'هر دو تونل راه‌اندازی شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
-    pairlogs: async id => {const r=await api('/backpack/pairs/'+id+'/logs?side=left');alertBox('لاگ سمت اول',r.text||'لاگی ثبت نشده است.');},
-    logs: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/logs');alertBox('لاگ '+name,r.text||'لاگی ثبت نشده است.');},
-    linktest: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/linktest',{method:'POST'});alertBox('نتیجه تست مسیر',JSON.stringify(r,null,2));},
+    pairlogs: async id => {
+      const [left,right] = await Promise.all([api('/backpack/pairs/'+id+'/logs?side=left'),api('/backpack/pairs/'+id+'/logs?side=right')]);
+      openModal('لاگ هر دو سمت تونل','<h4>سمت اول</h4><pre dir="ltr" style="white-space:pre-wrap;max-height:35vh;overflow:auto">'+esc(left.text||'بدون لاگ')+'</pre><h4>سمت دوم</h4><pre dir="ltr" style="white-space:pre-wrap;max-height:35vh;overflow:auto">'+esc(right.text||'بدون لاگ')+'</pre>',{wide:true});
+    },
+    logs: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/logs');openModal('لاگ '+name,'<pre dir="ltr" style="white-space:pre-wrap;max-height:65vh;overflow:auto">'+esc(r.text||'لاگی ثبت نشده است.')+'</pre>',{wide:true});},
+    linktest: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/linktest',{method:'POST'});openModal('نتیجه تست مسیر','<pre dir="ltr" style="white-space:pre-wrap">'+esc(JSON.stringify(r,null,2))+'</pre>');},
     refresh: reload,
     start: async name => {await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/start',{method:'POST'});toast('تونل شروع شد');reload();},
     stop: async name => {if(!await confirmBox('تونل «'+name+'» متوقف شود؟'))return;await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/stop',{method:'POST'});toast('تونل متوقف شد');reload();},
