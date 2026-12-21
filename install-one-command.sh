@@ -27,6 +27,7 @@ say(){ printf '\n[Open-X] %s\n' "$*"; }
 die(){ printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "Run this installer as root."
+purple_logo
 [[ -d /run/systemd/system ]] || die "systemd is not active on this system."
 [[ -r /etc/os-release ]] || die "Unable to detect the operating system."
 . /etc/os-release
