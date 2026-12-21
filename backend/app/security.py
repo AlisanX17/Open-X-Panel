@@ -56,7 +56,24 @@ def client_ip(request: Request) -> str:
         cf = request.headers.get("cf-connecting-ip", "").strip()
         if cf and len(cf) <= 45:
             return cf
+    # The API is only published on loopback; X-Real-IP is supplied by the bundled web proxy.
+    real = request.headers.get("x-real-ip", "").strip()
+    if real and len(real) <= 45:
+        return real
     return request.client.host if request.client else "unknown"
+
+
+def forwarded_proto(request: Request) -> str:
+    return request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+
+
+def cookie_secure(request: Request) -> bool:
+    setting = config.COOKIE_SECURE
+    if setting is True or str(setting).lower() == "true":
+        return True
+    if setting is False or str(setting).lower() == "false":
+        return False
+    return (forwarded_proto(request) or request.url.scheme).lower() == "https"
 
 
 def current_admin(request: Request) -> dict:
