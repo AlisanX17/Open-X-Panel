@@ -63,7 +63,7 @@ def login(data: LoginInput, request: Request, response: Response):
                    (token_digest(token), admin["username"], int(time.time()) + seconds))
         db.execute("UPDATE admins SET last_login_at=? WHERE id=?", (now_iso(), admin["id"]))
         audit(db, admin["username"], "login_success", "ورود مدیر", ip)
-    response.set_cookie("ox_session", token, httponly=True, secure=config.COOKIE_SECURE,
+    response.set_cookie("ox_session", token, httponly=True, secure=_secure_cookie(request),
                         samesite="strict", max_age=seconds, path="/")
     return {"ok": True, "username": admin["username"], "role": admin["role"]}
 
