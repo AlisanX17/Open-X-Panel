@@ -95,7 +95,7 @@ class SetupLinkApply(BaseModel):
     @field_validator("setup_link")
     @classmethod
     def valid_setup_link(cls, value):
-        value = value.strip()
+        value = "".join(value.split())
         if not value.startswith("backpack://") or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
             raise ValueError("لینک باید یک Setup Link معتبر backpack:// باشد")
         return value
