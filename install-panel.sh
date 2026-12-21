@@ -60,6 +60,12 @@ ask_settings(){
   printf '\n  تنظیمات پنل\n'
   read -r -p "  دامنه پنل (مثلاً panel.example.com): " DOMAIN
   [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "دامنه معتبر نیست."
+  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR از قبل وجود دارد؛ نصب متوقف شد."
+  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" ]] || die "فایل تنظیم Nginx از قبل وجود دارد؛ برای جلوگیری از بازنویسی نصب متوقف شد."
+  [[ ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "پیوند Nginx از قبل وجود دارد؛ برای جلوگیری از تغییر سایت دیگر نصب متوقف شد."
+  if command -v nginx >/dev/null 2>&1 && nginx -T 2>/dev/null | grep -Fq "server_name $DOMAIN;"; then
+    die "دامنه $DOMAIN در تنظیمات فعلی Nginx استفاده شده است."
+  fi
   read -r -p "  ایمیل برای اعلان‌های گواهی (اختیاری، Enter برای رد کردن): " EMAIL
   if [[ -n "$EMAIL" && ! "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then die "ایمیل معتبر نیست."; fi
   read -r -p "  نام کاربری مدیر [admin]: " ADMIN_USER
@@ -116,13 +122,16 @@ install_application(){
   [[ ! -e "$APP_DIR" ]] || die "$APP_DIR از قبل وجود دارد؛ برای جلوگیری از بازنویسی اطلاعات نصب متوقف شد."
   git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
   cd "$APP_DIR"
-  [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf ]] || die "ساختار پروژه ناقص است."
+  [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf && -f uninstall-panel.sh ]] || die "ساختار پروژه ناقص است؛ فایل‌های اصلی نصب یا حذف پیدا نشدند."
   install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances /etc/openx-backpack
   SESSION_SECRET="$(openssl rand -hex 32)"
+  local env_admin_pass
+  env_admin_pass=${ADMIN_PASS//\\/\\\\}
+  env_admin_pass=${env_admin_pass//\'/\\\'}
   cat > .env <<EOF
-ADMIN_USERNAME=$ADMIN_USER
-ADMIN_PASSWORD=$ADMIN_PASS
-SESSION_SECRET=$SESSION_SECRET
+ADMIN_USERNAME='$ADMIN_USER'
+ADMIN_PASSWORD='$env_admin_pass'
+SESSION_SECRET='$SESSION_SECRET'
 COOKIE_SECURE=true
 ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
@@ -141,10 +150,9 @@ EOF
 
 configure_web(){
   log "پیکربندی Nginx"
-  if [[ -e "$NGINX_SITE" && ! -L "$NGINX_LINK" ]]; then
-    cp -a "$NGINX_SITE" "${NGINX_SITE}.backup.$(date +%Y%m%d%H%M%S)"
-  fi
+  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" && ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "مسیر تنظیم Nginx اشغال است؛ هیچ فایل موجودی بازنویسی نمی‌شود."
   cat > "$NGINX_SITE" <<EOF
+# Managed by Open X Panel installer
 server {
     listen 80;
     server_name $DOMAIN;
@@ -169,6 +177,10 @@ EOF
   nginx -t
   systemctl reload nginx
   curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "آزمون HTTPS ناموفق بود."
+  curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "آزمون پاسخ وب‌سرور داخلی ناموفق بود."
+  docker compose ps --status running | grep -q openx-panel-api || die "کانتینر API در وضعیت running نیست."
+  docker compose ps --status running | grep -q openx-panel-web || die "کانتینر وب در وضعیت running نیست."
+  openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -checkend 86400 >/dev/null || die "اعتبار گواهی TLS تأیید نشد."
 }
 
 bootstrap(){
