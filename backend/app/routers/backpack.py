@@ -44,6 +44,21 @@ class TunnelName(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
+class PairCreate(BaseModel):
+    left_node_id: int = Field(gt=0)
+    left_tunnel: str = Field(min_length=1, max_length=64)
+    right_node_id: int = Field(gt=0)
+    right_tunnel: str = Field(min_length=1, max_length=64)
+
+    @field_validator("left_tunnel", "right_tunnel")
+    @classmethod
+    def valid_tunnel_name(cls, value):
+        value = value.strip()
+        if not NODE_NAME.fullmatch(value):
+            raise ValueError("نام تونل معتبر نیست")
+        return value
+
+
 @router.get("/nodes")
 def list_nodes(admin: dict = Depends(require_admin)):
     with tx(False) as db:
@@ -145,3 +160,100 @@ def tunnel_action(node_id: int, name: str, action: str, request: Request, admin:
 def tunnel_logs(node_id: int, name: str, lines: int = 150, admin: dict = Depends(require_admin)):
     data = TunnelName(name=name)
     return _call(node_id, "logs", {"name": data.name, "lines": max(1, min(lines, 500))})
+
+
+@router.get("/pairs")
+def list_pairs(admin: dict = Depends(require_admin)):
+    with tx(False) as db:
+        rows = db.execute("""
+            SELECT p.*, l.name AS left_node, r.name AS right_node
+            FROM backpack_pairs p
+            JOIN backpack_nodes l ON l.id=p.left_node_id
+            JOIN backpack_nodes r ON r.id=p.right_node_id
+            ORDER BY p.created_at DESC
+        """).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/pairs", status_code=201)
+def link_pair(data: PairCreate, request: Request, admin: dict = Depends(require_admin)):
+    if data.left_node_id == data.right_node_id:
+        raise HTTPException(422, "برای جفت‌کردن باید دو نود متفاوت انتخاب کنید")
+    left_items = _call(data.left_node_id, "list")
+    right_items = _call(data.right_node_id, "list")
+    def has_tunnel(items, name):
+        return any(isinstance(item, dict) and item.get("name", "").casefold() == name.casefold() for item in (items or []))
+    if not has_tunnel(left_items, data.left_tunnel):
+        raise HTTPException(404, "تونل سمت اول روی نود انتخاب‌شده پیدا نشد")
+    if not has_tunnel(right_items, data.right_tunnel):
+        raise HTTPException(404, "تونل سمت دوم روی نود انتخاب‌شده پیدا نشد")
+    with tx() as db:
+        try:
+            cur = db.execute(
+                "INSERT INTO backpack_pairs(left_node_id,left_tunnel,right_node_id,right_tunnel,created_at) VALUES(?,?,?,?,?)",
+                (data.left_node_id, data.left_tunnel, data.right_node_id, data.right_tunnel, now_iso()))
+        except Exception as exc:
+            if "UNIQUE" in str(exc):
+                raise HTTPException(409, "یکی از این تونل‌ها قبلاً به تونل دیگری جفت شده است") from exc
+            raise
+        audit(db, admin["username"], "backpack_pair_linked",
+              f"{data.left_node_id}:{data.left_tunnel} <-> {data.right_node_id}:{data.right_tunnel}", client_ip(request))
+        pair_id = cur.lastrowid
+    return {"ok": True, "id": pair_id}
+
+
+@router.delete("/pairs/{pair_id}")
+def unlink_pair(pair_id: int, request: Request, admin: dict = Depends(require_admin)):
+    with tx() as db:
+        row = db.execute("SELECT * FROM backpack_pairs WHERE id=?", (pair_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "جفت تونل پیدا نشد")
+        db.execute("DELETE FROM backpack_pairs WHERE id=?", (pair_id,))
+        audit(db, admin["username"], "backpack_pair_unlinked",
+              f"{row['left_node_id']}:{row['left_tunnel']} <-> {row['right_node_id']}:{row['right_tunnel']}", client_ip(request))
+    return {"ok": True, "note": "فقط ارتباط مدیریتی حذف شد؛ تونل‌ها روی نودها باقی ماندند."}
+
+
+@router.post("/pairs/{pair_id}/{action}")
+def paired_action(pair_id: int, action: str, request: Request, admin: dict = Depends(require_admin)):
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(404, "عملیات پیدا نشد")
+    with tx(False) as db:
+        pair = db.execute("SELECT * FROM backpack_pairs WHERE id=?", (pair_id,)).fetchone()
+    if not pair:
+        raise HTTPException(404, "جفت تونل پیدا نشد")
+    results = []
+    errors = []
+    for node_id, tunnel in ((pair["left_node_id"], pair["left_tunnel"]), (pair["right_node_id"], pair["right_tunnel"])):
+        try:
+            results.append({"node_id": node_id, "tunnel": tunnel, "result": _call(node_id, action, {"name": tunnel})})
+        except HTTPException as exc:
+            errors.append({"node_id": node_id, "tunnel": tunnel, "error": str(exc.detail)})
+    with tx() as db:
+        audit(db, admin["username"], f"backpack_pair_{action}", f"pair={pair_id}; succeeded={len(results)}; failed={len(errors)}", client_ip(request))
+    return {"ok": not errors, "partial": bool(errors and results), "results": results, "errors": errors}
+
+
+@router.get("/pairs/{pair_id}/logs")
+def paired_logs(pair_id: int, side: str = "left", lines: int = 150, admin: dict = Depends(require_admin)):
+    with tx(False) as db:
+        pair = db.execute("SELECT * FROM backpack_pairs WHERE id=?", (pair_id,)).fetchone()
+    if not pair:
+        raise HTTPException(404, "جفت تونل پیدا نشد")
+    if side not in {"left", "right"}:
+        raise HTTPException(422, "سمت باید left یا right باشد")
+    node_id = pair[f"{side}_node_id"]
+    name = pair[f"{side}_tunnel"]
+    return _call(node_id, "logs", {"name": name, "lines": max(1, min(lines, 500))})
+
+
+@router.post("/nodes/{node_id}/tunnels/{name}/linktest")
+def tunnel_linktest(node_id: int, name: str, admin: dict = Depends(require_admin)):
+    data = TunnelName(name=name)
+    return _call(node_id, "linktest", {"name": data.name})
+
+
+@router.get("/nodes/{node_id}/tunnels/{name}/settings")
+def tunnel_settings(node_id: int, name: str, admin: dict = Depends(require_admin)):
+    data = TunnelName(name=name)
+    return _call(node_id, "settings", {"name": data.name})
