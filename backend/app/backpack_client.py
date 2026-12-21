@@ -1,16 +1,17 @@
 import asyncio
 import base64
 import json
+import os
 from pathlib import Path
 
 import asyncssh
 
-HOST = "172.20.0.1"
-PORT = 22222
-USERNAME = "openx-backpack"
-KEY = Path("/backpack-keys/id_ed25519")
-KNOWN_HOSTS = Path("/backpack-keys/known_hosts")
-COMMAND = "/usr/local/bin/backpack node exec -"
+HOST = os.getenv("BACKPACK_HOST", "host.docker.internal")
+PORT = int(os.getenv("BACKPACK_PORT", "22222"))
+USERNAME = os.getenv("BACKPACK_USERNAME", "openx-backpack")
+KEY = Path(os.getenv("BACKPACK_KEY", "/backpack-keys/id_ed25519"))
+KNOWN_HOSTS = Path(os.getenv("BACKPACK_KNOWN_HOSTS", "/backpack-keys/known_hosts"))
+COMMAND = os.getenv("BACKPACK_COMMAND", "/usr/local/bin/backpack node exec -")
 ALLOWED_OPS = {"hello", "list", "status", "start", "stop", "restart", "logs", "settings", "linktest"}
 
 
@@ -22,7 +23,9 @@ async def call_node(op: str, body: dict | None = None):
     if op not in ALLOWED_OPS:
         raise BackpackError("عملیات BackPack مجاز نیست")
     if not KEY.is_file() or not KNOWN_HOSTS.is_file():
-        raise BackpackError("کلید SSH یا اثرانگشت میزبان BackPack روی سرور پنل تنظیم نشده است")
+        raise BackpackError("کلید SSH یا اثرانگشت میزبان BackPack تنظیم نشده است")
+    if not 1 <= PORT <= 65535:
+        raise BackpackError("پورت SSH نود BackPack نامعتبر است")
 
     payload = {"op": op}
     if body:
@@ -50,8 +53,6 @@ async def call_node(op: str, body: dict | None = None):
 
         if result.exit_status != 0:
             raise BackpackError("اجرای درخواست BackPack ناموفق بود")
-
-        # Ignore SSH login banners; protocol response is the final stdout line.
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
         if not lines:
             raise BackpackError("BackPack پاسخ خالی برگرداند")
