@@ -72,7 +72,7 @@ class TunnelApply(BaseModel):
     @field_validator("transport")
     @classmethod
     def valid_transport(cls, value):
-        if value not in {"tcp", "ws", "wss", "tls", "kcp", "quic", "grpc", "httpupgrade"}:
+        if value not in {"tcp", "tcpmux", "udp", "kcp", "ws", "wss", "wsmux", "wssmux", "quic", "pck", "xdi", "stealth"}:
             raise ValueError("نوع انتقال پشتیبانی نمی‌شود")
         return value
 
