@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-import json
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -26,6 +24,7 @@ class NodeCreate(BaseModel):
     ssh_port: int = Field(default=22, ge=1, le=65535)
     ssh_username: str = Field(default="root", min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    install_if_missing: bool = True
 
     @field_validator("name")
     @classmethod
@@ -64,8 +63,19 @@ def add_node(data: NodeCreate, request: Request, admin: dict = Depends(require_a
             "INSERT INTO backpack_nodes(name,host,ssh_port,ssh_username,password_ciphertext,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
             (data.name, data.host, data.ssh_port, data.ssh_username, encrypted, now, now))
         node_id = cur.lastrowid
+    installed = False
     try:
-        info = _call(node_id, "hello")
+        try:
+            info = _call(node_id, "hello")
+        except HTTPException as exc:
+            if not data.install_if_missing or "BackPack نصب نیست" not in str(exc.detail):
+                raise
+            try:
+                backpack_client.install_node_sync(node_id)
+            except backpack_client.BackpackError as install_exc:
+                raise HTTPException(502, str(install_exc)) from install_exc
+            installed = True
+            info = _call(node_id, "hello")
     except HTTPException:
         with tx() as db:
             db.execute("DELETE FROM backpack_nodes WHERE id=?", (node_id,))
@@ -73,7 +83,7 @@ def add_node(data: NodeCreate, request: Request, admin: dict = Depends(require_a
     with tx() as db:
         audit(db, admin["username"], "backpack_node_added", f"{data.name} ({data.host}:{data.ssh_port})", client_ip(request))
         row = db.execute("SELECT * FROM backpack_nodes WHERE id=?", (node_id,)).fetchone()
-    return {"node": backpack_client.public_node(row), "info": info}
+    return {"node": backpack_client.public_node(row), "info": info, "installed": installed}
 
 
 @router.post("/nodes/{node_id}/check")
