@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - release/v2.0.0-installer
+      - release/v2.0.0-one-command
   workflow_dispatch:
 
 jobs:
