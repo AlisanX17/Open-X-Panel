@@ -1,0 +1,45 @@
+name: Installer checks
+
+on:
+  push:
+    branches:
+      - release/v2.0.0-installer
+  pull_request:
+    branches:
+      - release/v2.0.0-installer
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Bash syntax
+        run: |
+          bash -n install-panel.sh
+          bash -n uninstall-panel.sh
+          bash -n setup-backpack.sh
+      - name: ShellCheck
+        uses: ludeeus/action-shellcheck@master
+        with:
+          scandir: .
+          severity: error
+          ignore_paths: .git
+      - name: Validate Compose
+        run: |
+          printf '%s\n' 'ADMIN_USERNAME=ciadmin' 'ADMIN_PASSWORD=ci-only-test-password-123' 'SESSION_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' 'COOKIE_SECURE=true' 'ALLOWED_HOSTS=localhost,127.0.0.1' 'TRUST_CF_HEADER=false' > .env
+          docker compose -f docker-compose.yml config -q
+      - name: Build API image
+        run: docker build -t openx-panel-api:test ./backend
+
+      - name: Validate Python syntax and crypto dependency
+        run: |
+          python -m compileall -q backend/app
+          docker run --rm --entrypoint python openx-panel-api:test -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print("AES-GCM available")'
+      - name: Validate frontend JavaScript
+        run: node --check assets/js/app.js
+      - name: Verify migrations and credential encryption in API image
+        run: |
+          docker run --rm --entrypoint sh openx-panel-api:test -c 'test -f /srv/migrations/005_backpack_fleet.sql && test -f /srv/migrations/006_backpack_pairs.sql'
+          docker run --rm --entrypoint python -e DATA_DIR=/tmp/openx-ci -e BACKPACK_KEY_FILE=/tmp/openx-ci/node.key openx-panel-api:test -c 'from pathlib import Path; import os; Path(os.environ["BACKPACK_KEY_FILE"]).parent.mkdir(parents=True, exist_ok=True); Path(os.environ["BACKPACK_KEY_FILE"]).write_bytes(b"x"*32); from app.db import migrate, tx; applied=migrate(); assert "005_backpack_fleet" in applied and "006_backpack_pairs" in applied; from app import backpack_client; encrypted=backpack_client.encrypt_password("ci-secret"); assert backpack_client._decrypt(encrypted) == "ci-secret"; db=tx(False); ctx=db.__enter__(); assert ctx.execute("SELECT name FROM sqlite_master WHERE type=\"table\" AND name=\"backpack_pairs\"").fetchone() is not None; ctx.__exit__(None,None,None); print("migration and AES-GCM round-trip passed")'

@@ -57,7 +57,7 @@ def _sync() -> dict:
 
     with tx(False) as db:
         servers = db.execute(
-            "SELECT id,status FROM vpn_servers ORDER BY id"
+            "SELECT id,status FROM vpn_servers WHERE deleted_at IS NULL ORDER BY id"
         ).fetchall()
 
     active_servers = [

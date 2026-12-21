@@ -11,7 +11,6 @@ from . import config
 from .db import tx
 
 PBKDF2_ITERATIONS = 310_000
-GB = 1024 ** 3
 
 
 # ---------- passwords ----------
@@ -66,8 +65,7 @@ def current_admin(request: Request) -> dict:
         raise HTTPException(401, "ورود لازم است")
     with tx(False) as db:
         row = db.execute(
-            """SELECT a.id, a.username, a.display_name, a.role,
-                      COALESCE(a.volume_quota_bytes, 0) AS volume_quota_bytes
+            """SELECT a.id, a.username, a.display_name, a.role
                FROM sessions s JOIN admins a ON a.username = s.username COLLATE NOCASE
                WHERE s.token_hash = ? AND s.expires_at > ? AND a.is_active = 1""",
             (token_digest(token), int(time.time())),
@@ -81,63 +79,6 @@ def require_admin(admin: dict = Depends(current_admin)) -> dict:
     if admin["role"] != "admin":
         raise HTTPException(403, "این عملیات فقط برای مدیر اصلی مجاز است")
     return admin
-
-
-def is_reseller(admin: dict) -> bool:
-    return admin.get("role") == "reseller"
-
-
-def is_full_admin(admin: dict) -> bool:
-    return admin.get("role") == "admin"
-
-
-def assert_user_owner(db, user_row, admin: dict) -> None:
-    """Resellers may only touch users they created. Admins/operators see all."""
-    if is_reseller(admin) and (user_row["created_by"] or "").lower() != admin["username"].lower():
-        raise HTTPException(403, "دسترسی به این کاربر مجاز نیست")
-
-
-def reseller_used_bytes(db, username: str) -> int:
-    row = db.execute(
-        """SELECT COALESCE(SUM(volume_bytes), 0) FROM vpn_users
-           WHERE deleted_at IS NULL AND created_by = ? COLLATE NOCASE""",
-        (username,),
-    ).fetchone()
-    return int(row[0] or 0)
-
-
-def assert_reseller_quota(
-    db,
-    admin: dict,
-    additional_bytes: int = 0,
-    exclude_user_id: int | None = None,
-) -> None:
-    """Enforce a positive, finite quota for every reseller."""
-    if not is_reseller(admin):
-        return
-
-    quota = int(admin.get("volume_quota_bytes") or 0)
-    if quota <= 0:
-        raise HTTPException(403, "سهمیه نماینده معتبر نیست؛ با مدیر اصلی تماس بگیرید")
-
-    if additional_bytes <= 0:
-        raise HTTPException(422, "حجم کاربر باید بیشتر از صفر باشد")
-
-    used = reseller_used_bytes(db, admin["username"])
-    if exclude_user_id:
-        old = db.execute(
-            "SELECT volume_bytes FROM vpn_users WHERE id=? AND deleted_at IS NULL",
-            (exclude_user_id,),
-        ).fetchone()
-        if old:
-            used -= int(old[0] or 0)
-
-    if used + additional_bytes > quota:
-        remain_gb = max(0, (quota - used) / GB)
-        raise HTTPException(
-            409,
-            f"سهمیه حجم کافی نیست. باقیمانده: {remain_gb:.2f} گیگابایت",
-        )
 
 
 def csrf_guard(request: Request) -> None:
