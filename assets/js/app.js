@@ -580,7 +580,7 @@ async function backpackPage() {
       '<div class="card">' + emptyState('برای مشاهده تونل‌ها یک نود را انتخاب کنید.', 'servers') + '</div>');
   const reload = () => backpackPage().catch(e => toast(e.message, 'error'));
   S.actions = {
-    add: () => formModal({ title: 'افزودن نود BackPack', submitLabel: 'اتصال و ثبت نود', note: 'BackPack باید از قبل روی نود نصب شده باشد. حساب SSH و رمز آن فقط برای اتصال استفاده و رمزنگاری‌شده ذخیره می‌شود.',
+    add: () => formModal({ title: 'افزودن نود BackPack', submitLabel: 'اتصال و ثبت نود', note: 'اگر BackPack نصب نباشد، پنل نسخه رسمی v2.0.0 را از GitHub روی نود نصب می‌کند. رمز SSH به‌صورت رمزنگاری‌شده ذخیره می‌شود.',
       fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'}],
       values:{ssh_port:22,ssh_username:'root'}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);await api('/backpack/nodes',{method:'POST',body:p});m.close();toast('نود با موفقیت متصل شد');reload();}}),
     check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
