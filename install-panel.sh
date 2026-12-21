@@ -217,9 +217,7 @@ main(){
   if [[ -n "$ADMIN_PASS" ]]; then printf '  رمز مدیر: %s\n' "$ADMIN_PASS"; fi
   printf '  مسیر نصب: %s\n' "$APP_DIR"
   printf '  مشاهده گزارش: cd %s && docker compose logs -f\n' "$APP_DIR"
-  printf '\n  کلید عمومی اختصاصی BackPack:\n'
-  cat /etc/openx-backpack/id_ed25519.pub
-  printf '\n  برای فعال‌سازی، کلید عمومی را به حساب محدود نود اضافه و کلید میزبان SSH را پس از بررسی مستقل در /etc/openx-backpack/known_hosts ثبت کنید.\n'
+  printf '\n  بخش BackPack: نودهای نصب‌شده را از داخل پنل اضافه کنید؛ رمز SSH به‌صورت رمزنگاری‌شده نگهداری می‌شود.\n'
   printf '  حذف محافظه‌کارانه: bash %s/uninstall-panel.sh\n\n' "$APP_DIR"
 }
 main "$@"
