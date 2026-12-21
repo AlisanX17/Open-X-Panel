@@ -12,7 +12,6 @@ services:
       - /var/lib/openx-agent/instances:/agent-instances:ro
       - /etc/openx-agent/instances:/agent-configs:ro
       - /etc/openx-backpack:/backpack-keys:ro
-      - /var/lib/pg-node/certs/ssl_cert.pem:/run/secrets/pasarguard-ca.pem:ro
     ports:
       - "127.0.0.1:8000:8000"
     read_only: true
