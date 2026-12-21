@@ -11,7 +11,7 @@ read -r -p "Type REMOVE-OPENX-REMOTE-VPN to remove only the dedicated Open-X VPN
 [[ "$CONFIRM" == "REMOVE-OPENX-REMOTE-VPN" ]] || { echo "Cancelled."; exit 0; }
 PORT="$(awk '$1=="port"{print $2;exit}' "$OVPN_DIR/server.conf")"
 PROTO="$(awk '$1=="proto"{print $2;exit}' "$OVPN_DIR/server.conf")"
-SUBNET="$(awk '$1=="server"{print $2;exit}' "$OVPN_DIR/server.conf")"
+SUBNET="$(awk '$1=="server"{print $2"/"$3;exit}' "$OVPN_DIR/server.conf")"
 case "$PROTO" in tcp-server) PROTO=tcp;; udp) PROTO=udp;; *) echo "Unknown protocol; refusing firewall cleanup."; exit 1;; esac
 systemctl disable --now openx-remote-agent.service openx-remote-openvpn.service openx-remote-vpn-firewall.service 2>/dev/null || true
 iptables -D INPUT -p "$PROTO" --dport "$PORT" -j ACCEPT 2>/dev/null || true
