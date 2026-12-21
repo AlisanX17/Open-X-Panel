@@ -65,8 +65,11 @@ syscheck(){
   [[ -z "$API_HOST_PORT" ]] || info "Selected API loopback port: $API_HOST_PORT"
   [[ -z "$WEB_HOST_PORT" ]] || info "Selected Web loopback port: $WEB_HOST_PORT"
 
+  # Reuse an existing Nginx listener for a domain-based virtual host.
+  nginx_or_free(){ local out; out="$(ss -Hltnp "sport = :$1" 2>/dev/null)"; [[ -z "$out" ]] || ! grep -v '"nginx"' <<<"$out" | grep -q .; }
   WEB_PORT=""
-  for port in 80 $(seq 8080 8190) 8443 8888 9000 10080 $(seq 20080 20100); do
+  if nginx_or_free 80 && nginx_or_free 443; then WEB_PORT=80; TLS_AVAILABLE=true; fi
+  [[ -n "$WEB_PORT" ]] || for port in $(seq 8080 8190) 8443 8888 9000 10080 $(seq 20080 20100); do
     if ! ss -Hltun "sport = :$port" 2>/dev/null | grep -q .; then
       WEB_PORT="$port"
       break
@@ -75,9 +78,8 @@ syscheck(){
   [[ -n "$WEB_PORT" ]] || { warn "No available web port found in the automatic port list."; bad=1; }
   if [[ -n "$WEB_PORT" ]]; then
     info "Selected web port automatically: $WEB_PORT"
-    if [[ "$WEB_PORT" == 80 ]] && ! ss -Hltn "sport = :443" 2>/dev/null | grep -q .; then
-      TLS_AVAILABLE=true
-      info "Ports 80 and 443 are available; automatic HTTPS can be configured."
+    if [[ "$TLS_AVAILABLE" == true ]]; then
+      info "Ports 80/443 are free or served by Nginx; HTTPS will be configured."
     else
       warn "Using alternate web port $WEB_PORT. Automatic Let's Encrypt HTTPS will be skipped."
       warn "Open TCP port $WEB_PORT in the provider firewall/security group."
@@ -209,7 +211,7 @@ create_runtime_env(){
 ADMIN_USERNAME='$ADMIN_USER'
 ADMIN_PASSWORD='$env_admin_pass'
 SESSION_SECRET='$session_secret'
-COOKIE_SECURE=true
+COOKIE_SECURE=auto
 ALLOWED_HOSTS=$DOMAIN,localhost,127.0.0.1
 TRUST_CF_HEADER=false
 API_HOST_PORT=$API_HOST_PORT
