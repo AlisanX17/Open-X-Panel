@@ -52,7 +52,7 @@ class TunnelApply(BaseModel):
     token: str = Field(min_length=16, max_length=256)
     server_addr: str = ""
     ports: str = ""
-    preset: str = "balanced"
+    preset: str = "balance"
 
     @field_validator("name")
     @classmethod
@@ -74,6 +74,13 @@ class TunnelApply(BaseModel):
     def valid_transport(cls, value):
         if value not in {"tcp", "tcpmux", "udp", "kcp", "ws", "wss", "wsmux", "wssmux", "quic", "pck", "xdi", "stealth"}:
             raise ValueError("نوع انتقال پشتیبانی نمی‌شود")
+        return value
+
+    @field_validator("preset")
+    @classmethod
+    def valid_preset(cls, value):
+        if value not in {"balance", "turbo", "aggressive"}:
+            raise ValueError("پروفایل عملکرد معتبر نیست")
         return value
 
     @field_validator("token")
@@ -225,6 +232,12 @@ def link_pair(data: PairCreate, request: Request, admin: dict = Depends(require_
         raise HTTPException(404, "تونل سمت اول روی نود انتخاب‌شده پیدا نشد")
     if not has_tunnel(right_items, data.right_tunnel):
         raise HTTPException(404, "تونل سمت دوم روی نود انتخاب‌شده پیدا نشد")
+    left = _call(data.left_node_id, "status", {"name": data.left_tunnel})
+    right = _call(data.right_node_id, "status", {"name": data.right_tunnel})
+    if {left.get("role"), right.get("role")} != {"server", "client"}:
+        raise HTTPException(422, "برای جفت‌کردن باید یک سمت server و یک سمت client باشد")
+    if str(left.get("tunnelPort") or "") != str(right.get("tunnelPort") or ""):
+        raise HTTPException(422, "پورت تونل در دو سمت یکسان نیست")
     with tx() as db:
         try:
             cur = db.execute(
