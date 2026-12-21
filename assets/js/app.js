@@ -576,6 +576,7 @@ async function backpackPage() {
     '<div class="hint">آخرین اتصال: ' + fmtDateTime(n.last_seen_at) + '</div><div class="actions" style="margin-top:12px">' +
     '<a class="btn ' + (n.id === selected ? 'primary' : 'ghost') + '" href="#/backpack?node=' + n.id + '">مدیریت نود</a>' +
     '<button class="btn ghost" type="button" data-act="check" data-id="' + n.id + '">بررسی اتصال</button>' +
+    '<button class="btn ghost" type="button" data-act="applyLink" data-id="' + n.id + '">اعمال لینک ایران</button>' +
     '<button class="btn primary" type="button" data-act="vpnInstall" data-id="' + n.id + '">نصب OpenVPN</button>' +
     '<button class="btn danger" type="button" data-act="remove" data-id="' + n.id + '">حذف</button></div></div>').join('');
   const rows = tunnels.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td>' + activeBadge(t.active) + '</td><td>' + activeBadge(t.enabled) + '</td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' +
@@ -600,6 +601,14 @@ async function backpackPage() {
       fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'},{name:'install_if_missing',type:'checkbox',label:'نصب خودکار BackPack',checkLabel:'در صورت نبودن، نسخه رسمی v2.0.0 نصب شود'}],
       values:{ssh_port:22,ssh_username:'root',install_if_missing:true}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);const result=await api('/backpack/nodes',{method:'POST',body:p});m.close();toast(result.installed?'نود متصل و BackPack نصب شد':'نود با موفقیت متصل شد');reload();}}),
     check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
+    applyLink: id => {
+      const n = nodes.find(x => Number(x.id) === Number(id));
+      formModal({title:'اعمال Setup Link روی ' + n.name,submitLabel:'اعمال لینک روی سرور خارج',wide:true,
+        note:'این کار لینک ساخته‌شده روی سرور ایران را از طریق SSH روی همین نود خارج اعمال می‌کند و ممکن است تونل هم‌نام را به‌روزرسانی کند. لینک شامل اطلاعات محرمانه اتصال است؛ فقط لینک مورد اعتماد خودت را وارد کن.',
+        fields:[{name:'setup_link',label:'Setup Link سرور ایران',type:'textarea',required:true,max:4096,hint:'لینک باید با backpack:// شروع شود.'}],
+        onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+id+'/setup-link',{method:'POST',body:p});m.close();toast('Setup Link روی نود اعمال شد');if(r.output)openModal('گزارش اعمال Setup Link','<pre dir="ltr" style="white-space:pre-wrap;max-height:55vh;overflow:auto">'+esc(r.output)+'</pre>',{wide:true});reload();}
+      });
+    },
     vpnInstall: id => {
       const n = nodes.find(x => Number(x.id) === Number(id));
       formModal({title:'نصب سرور VPN روی ' + n.name,submitLabel:'نصب OpenVPN و اتصال Agent',note:'این عملیات روی نود خارج OpenVPN و Agent نصب می‌کند. اگر OpenVPN از قبل روی این سرور نصب باشد، برای جلوگیری از بازنویسی متوقف می‌شود. پورت در صورت اشغال به‌صورت خودکار تغییر می‌کند.',
