@@ -1,72 +1,116 @@
+"""Direct SSH client for official BackPack v2 node.exec protocol."""
 import asyncio
 import base64
 import json
 import os
-from pathlib import Path
+import re
 
 import asyncssh
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-HOST = os.getenv("BACKPACK_HOST", "host.docker.internal")
-PORT = int(os.getenv("BACKPACK_PORT", "22222"))
-USERNAME = os.getenv("BACKPACK_USERNAME", "openx-backpack")
-KEY = Path(os.getenv("BACKPACK_KEY", "/backpack-keys/id_ed25519"))
-KNOWN_HOSTS = Path(os.getenv("BACKPACK_KNOWN_HOSTS", "/backpack-keys/known_hosts"))
-COMMAND = os.getenv("BACKPACK_COMMAND", "/usr/local/bin/backpack node exec -")
-ALLOWED_OPS = {"hello", "list", "status", "start", "stop", "restart", "logs", "settings", "linktest"}
+from . import config
+from .db import now_iso, tx
+
+ALLOWED_OPS = {"hello", "list", "status", "apply", "settings", "logs", "linktest", "start", "stop", "restart"}
+REMOTE_COMMAND = "backpack node exec -"
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
 class BackpackError(Exception):
     pass
 
 
-async def call_node(op: str, body: dict | None = None):
+def _key() -> bytes:
+    try:
+        raw = config.BACKPACK_KEY_FILE.read_bytes()
+    except OSError as exc:
+        raise BackpackError("کلید رمزنگاری اطلاعات نودها در دسترس نیست") from exc
+    if len(raw) != 32:
+        raise BackpackError("کلید رمزنگاری اطلاعات نودها معتبر نیست")
+    return raw
+
+
+def encrypt_password(password: str) -> str:
+    nonce = os.urandom(12)
+    return base64.urlsafe_b64encode(nonce + AESGCM(_key()).encrypt(nonce, password.encode(), b"openx-backpack-node-v1")).decode()
+
+
+def _decrypt(value: str) -> str:
+    try:
+        raw = base64.urlsafe_b64decode(value.encode())
+        return AESGCM(_key()).decrypt(raw[:12], raw[12:], b"openx-backpack-node-v1").decode()
+    except Exception as exc:
+        raise BackpackError("رمز SSH نود قابل رمزگشایی نیست؛ کلید رمزنگاری را بررسی کنید") from exc
+
+
+def _node(node_id: int) -> dict:
+    with tx(False) as db:
+        row = db.execute("SELECT * FROM backpack_nodes WHERE id=?", (node_id,)).fetchone()
+    if not row:
+        raise BackpackError("نود BackPack پیدا نشد")
+    return dict(row)
+
+
+class _PinnedHost(asyncssh.SSHClient):
+    def __init__(self, node_id: int, expected: str):
+        self.node_id, self.expected = node_id, expected
+
+    def validate_host_public_key(self, host, addr, port, key):
+        fingerprint = key.get_fingerprint("sha256")
+        if self.expected:
+            return fingerprint == self.expected
+        with tx() as db:
+            row = db.execute("SELECT host_fingerprint FROM backpack_nodes WHERE id=?", (self.node_id,)).fetchone()
+            if not row:
+                return False
+            if row["host_fingerprint"]:
+                return row["host_fingerprint"] == fingerprint
+            db.execute("UPDATE backpack_nodes SET host_fingerprint=?,updated_at=? WHERE id=? AND host_fingerprint=''",
+                       (fingerprint, now_iso(), self.node_id))
+        self.expected = fingerprint
+        return True
+
+
+async def call_node(node_id: int, op: str, body: dict | None = None):
     if op not in ALLOWED_OPS:
         raise BackpackError("عملیات BackPack مجاز نیست")
-    if not KEY.is_file() or not KNOWN_HOSTS.is_file():
-        raise BackpackError("کلید SSH یا اثرانگشت میزبان BackPack تنظیم نشده است")
-    if not 1 <= PORT <= 65535:
-        raise BackpackError("پورت SSH نود BackPack نامعتبر است")
-
+    node = _node(node_id)
     payload = {"op": op}
     if body:
         payload["body"] = body
-    request = base64.b64encode(
-        json.dumps(payload, separators=(",", ":")).encode()
-    ).decode() + "\n"
-
+    request = base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode() + "\n"
+    pinned = _PinnedHost(node_id, node["host_fingerprint"])
     try:
         async with asyncssh.connect(
-            HOST,
-            port=PORT,
-            username=USERNAME,
-            client_keys=[str(KEY)],
-            known_hosts=str(KNOWN_HOSTS),
-            connect_timeout=8,
-            login_timeout=8,
+            node["host"], port=node["ssh_port"], username=node["ssh_username"],
+            password=_decrypt(node["password_ciphertext"]), client_keys=[],
+            known_hosts=None, client_factory=lambda: pinned,
+            connect_timeout=10, login_timeout=10,
         ) as conn:
-            result = await conn.run(
-                COMMAND,
-                input=request,
-                check=False,
-                timeout=20,
-            )
-
+            result = await conn.run(REMOTE_COMMAND, input=request, check=False, timeout=30)
         if result.exit_status != 0:
-            raise BackpackError("اجرای درخواست BackPack ناموفق بود")
+            raise BackpackError("اجرای درخواست BackPack روی نود ناموفق بود؛ BackPack نصب بودن نود را بررسی کنید")
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
         if not lines:
-            raise BackpackError("BackPack پاسخ خالی برگرداند")
-        decoded = base64.b64decode(lines[-1], validate=True)
-        response = json.loads(decoded)
+            raise BackpackError("نود BackPack پاسخ خالی برگرداند")
+        response = json.loads(base64.b64decode(lines[-1], validate=True))
         if not isinstance(response, dict) or not response.get("ok"):
             reason = response.get("err", "پاسخ BackPack ناموفق بود") if isinstance(response, dict) else "پاسخ نامعتبر"
             raise BackpackError(str(reason)[:300])
+        if op == "hello":
+            with tx() as db:
+                db.execute("UPDATE backpack_nodes SET last_seen_at=?,info_json=?,updated_at=? WHERE id=?",
+                           (now_iso(), json.dumps(response.get("body", {}), ensure_ascii=False), now_iso(), node_id))
         return response.get("body", {})
     except BackpackError:
         raise
     except (asyncssh.Error, OSError, asyncio.TimeoutError, ValueError, json.JSONDecodeError) as exc:
-        raise BackpackError("ارتباط امن با نود BackPack برقرار نشد") from exc
+        raise BackpackError("ارتباط SSH امن با نود برقرار نشد یا اثرانگشت میزبان تغییر کرده است") from exc
 
 
-def call_node_sync(op: str, body: dict | None = None):
-    return asyncio.run(call_node(op, body))
+def call_node_sync(node_id: int, op: str, body: dict | None = None):
+    return asyncio.run(call_node(node_id, op, body))
+
+
+def public_node(row) -> dict:
+    return {k: row[k] for k in ("id", "name", "host", "ssh_port", "ssh_username", "host_fingerprint", "info_json", "last_seen_at", "created_at", "updated_at")}
