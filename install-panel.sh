@@ -68,6 +68,8 @@ EOF
 chmod 600 .env
 unset ADMIN_PASS ADMIN_PASS2 SESSION_SECRET
 
+install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances /etc/openx-backpack
+
 log "ساخت و اجرای پنل"
 docker compose config -q
 docker compose up -d --build
