@@ -169,14 +169,18 @@ install_packages(){
 }
 
 preflight_network(){
-  log "Checking external services before panel setup"
+  log "Checking external services and pulling panel images before configuration"
   local code
   curl -fsSIL --connect-timeout 8 --max-time 20 https://github.com/ >/dev/null || die "Cannot reach GitHub. Check server DNS, routing, or outbound HTTPS."
   curl -fsSIL --connect-timeout 8 --max-time 20 https://raw.githubusercontent.com/ >/dev/null || die "Cannot reach raw.githubusercontent.com; installer files cannot be downloaded."
   git ls-remote --exit-code --heads "$REPO" "$BRANCH" >/dev/null 2>&1 || die "Cannot read the Open-X-Panel branch from GitHub: $BRANCH"
-  code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 8 --max-time 20 https://registry-1.docker.io/v2/ || true)"
-  [[ "$code" == "401" || "$code" == "200" ]] || die "Docker Hub is unreachable (HTTP ${code:-no response}); container images cannot be downloaded."
-  info "OK: GitHub, raw file hosting, repository branch, and Docker Hub are reachable."
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 8 --max-time 20 https://ghcr.io/v2/ || true)"
+  [[ "$code" == "401" || "$code" == "200" ]] || die "GitHub Container Registry is unreachable (HTTP ${code:-no response})."
+  curl -fsSIL --connect-timeout 8 --max-time 20 https://pypi.org/simple/ >/dev/null || die "PyPI is unreachable; Python package builds or updates may fail."
+  info "Downloading and verifying the exact panel images from GHCR..."
+  docker pull ghcr.io/alisanx17/open-x-panel-api:latest || die "Cannot pull the API image from GHCR. Confirm GitHub Actions finished and the package is public."
+  docker pull ghcr.io/alisanx17/open-x-panel-web:latest || die "Cannot pull the Web image from GHCR. Confirm GitHub Actions finished and the package is public."
+  info "OK: GitHub, GHCR, PyPI, repository branch, and both panel images are reachable."
 }
 
 install_application(){
@@ -208,8 +212,9 @@ EOF
   chmod 600 .env
   chmod 755 "$APP_DIR/uninstall-panel.sh"
   docker compose config -q
-  log "Building and starting containers"
-  docker compose up -d --build
+  log "Starting prebuilt panel containers"
+  docker compose pull
+  docker compose up -d
   local ok=false i
   for i in {1..40}; do
     if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then ok=true; break; fi
