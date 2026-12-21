@@ -189,8 +189,8 @@ create_runtime_env(){
   if [[ ! -s "$APP_DIR/.env" ]]; then
     local session_secret env_admin_pass tmp_env
     session_secret="$(openssl rand -hex 32)"
-    env_admin_pass=\${ADMIN_PASS//\\/\\\\}
-    env_admin_pass=\${env_admin_pass//\'/\\\'}
+    env_admin_pass=${ADMIN_PASS//\\/\\\\}
+    env_admin_pass=${env_admin_pass//\'/\\\'}
     tmp_env="$(mktemp "$APP_DIR/.env.XXXXXX")"
     cat > "$tmp_env" <<EOF
 ADMIN_USERNAME='$ADMIN_USER'
@@ -210,11 +210,11 @@ EOF
 
   local missing=()
   for key in ADMIN_USERNAME ADMIN_PASSWORD SESSION_SECRET; do
-    if ! grep -Eq "^'\${key}'=" "$APP_DIR/.env" && ! grep -Eq "^\${key}=" "$APP_DIR/.env"; then
+    if ! grep -Eq "^'${key}'=" "$APP_DIR/.env" && ! grep -Eq "^${key}=" "$APP_DIR/.env"; then
       missing+=("$key")
     fi
   done
-  (("\${#missing[@]}" == 0)) || die ".env is missing required settings: \${missing[*]}. Existing file was preserved."
+  (("${#missing[@]}" == 0)) || die ".env is missing required settings: ${missing[*]}. Existing file was preserved."
 }
 
 validate_compose_config(){
