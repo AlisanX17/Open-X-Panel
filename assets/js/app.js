@@ -569,7 +569,7 @@ async function backpackPage() {
     '<button class="btn ghost" type="button" data-act="check" data-id="' + n.id + '">بررسی اتصال</button>' +
     '<button class="btn danger" type="button" data-act="remove" data-id="' + n.id + '">حذف</button></div></div>').join('');
   const rows = tunnels.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td>' + activeBadge(t.active) + '</td><td>' + activeBadge(t.enabled) + '</td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' +
-    btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + btnAct('logs', t.name, 'لاگ') + btnAct('linktest', t.name, 'تست مسیر') + '</div></td></tr>').join('');
+    btnAct('tunnelEdit', t.name, 'ویرایش') + btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + btnAct('logs', t.name, 'لاگ') + btnAct('linktest', t.name, 'تست مسیر') + '</div></td></tr>').join('');
   const pairRows = pairs.map(p => '<div class="card"><div class="card-head"><div><b dir="ltr">' + esc(p.left_node + ' / ' + p.left_tunnel) + '</b><div class="hint">↔</div><b dir="ltr">' + esc(p.right_node + ' / ' + p.right_tunnel) + '</b></div><div class="actions">' +
     '<button class="btn small" data-act="pairstart" data-id="' + p.id + '">شروع هر دو</button><button class="btn small danger" data-act="pairstop" data-id="' + p.id + '">توقف هر دو</button><button class="btn small" data-act="pairrestart" data-id="' + p.id + '">راه‌اندازی مجدد</button><button class="btn small ghost" data-act="pairlogs" data-id="' + p.id + '">لاگ‌ها</button><button class="btn small danger" data-act="unpair" data-id="' + p.id + '">لغو جفت</button></div></div></div>').join('');
   view.innerHTML = '<div class="page-head"><div><h2>مدیریت ناوگان BackPack</h2><p>ثبت چند نود با اتصال مستقیم SSH؛ رمزها در دیتابیس به‌صورت رمزنگاری‌شده نگهداری می‌شوند.</p></div>' +
@@ -605,6 +605,34 @@ async function backpackPage() {
       values:{role:'server',transport:'tcp',preset:'balance'},
       onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
     }),
+    tunnelEdit: async name => {
+      const current = await api('/backpack/nodes/' + node.id + '/tunnels/' + encodeURIComponent(name) + '/settings');
+      const values = {
+        name: current.name || name,
+        role: current.role || 'server',
+        transport: current.transport || 'tcp',
+        tunnel_port: current.tunnelPort || '',
+        server_addr: current.serverHost || '',
+        ports: Array.isArray(current.ports) ? current.ports.join(',') : '',
+        preset: current.preset || 'balance',
+        token: ''
+      };
+      formModal({title:'ویرایش تونل ' + name,submitLabel:'اعمال تغییرات',wide:true,
+        note:'BackPack توکن فعلی را در پاسخ تنظیمات نمایش نمی‌دهد. برای اعمال ویرایش، توکن فعلی همین تونل را وارد کنید؛ توکن جدید باعث قطع ارتباط دو سمت می‌شود مگر در سمت مقابل هم تغییر کند.',
+        fields:[
+          {name:'name',label:'نام تونل',required:true,attrs:'maxlength="40" dir="ltr"'},
+          {name:'role',label:'نقش این نود',type:'select',options:[['server','سرور (Iran)'],['client','کلاینت (Kharej)']]},
+          {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['tcpmux','TCP Mux'],['udp','UDP'],['kcp','KCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['wsmux','WebSocket Mux'],['wssmux','WebSocket TLS Mux'],['quic','QUIC'],['pck','PCK'],['xdi','XDi'],['stealth','Stealth']]},
+          {name:'tunnel_port',label:'پورت تونل',required:true,attrs:'dir="ltr"'},
+          {name:'token',label:'توکن فعلی مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
+          {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr"'},
+          {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr"'},
+          {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی']]}
+        ],
+        values,
+        onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
+      });
+    },
     pairadd: () => {
       const opts = nodes.map(n => [String(n.id), n.name + ' — ' + n.host]);
       formModal({title:'جفت‌کردن دو تونل موجود',submitLabel:'ثبت جفت',note:'این کار فقط ارتباط مدیریتی را ثبت می‌کند. ابتدا هر دو تونل باید جداگانه روی نودها ساخته شده باشند.',
