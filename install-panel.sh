@@ -16,92 +16,92 @@ EMAIL=""
 
 log(){ printf '\n\033[1;36m[ %02d ]\033[0m %s\n' "$((++STEP))" "$*"; }
 info(){ printf '      %s\n' "$*"; }
-warn(){ printf '\033[1;33m[هشدار]\033[0m %s\n' "$*" >&2; }
-die(){ printf '\n\033[1;31m[خطا]\033[0m %s\n' "$*" >&2; exit 1; }
+warn(){ printf '\033[1;33m[WARNING]\033[0m %s\n' "$*" >&2; }
+die(){ printf '\n\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 cleanup(){ unset ADMIN_PASS ADMIN_PASS2 SESSION_SECRET 2>/dev/null || true; }
 trap cleanup EXIT
 
 syscheck(){
   local os ram disk ip port holder bad=0
   . /etc/os-release
-  printf '\n  بررسی اولیه سرور\n'
+  printf '\n  Initial server checks\n'
   if [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]]; then
-    info "✓ سیستم عامل: $PRETTY_NAME"
+    info "OK: Operating system: $PRETTY_NAME"
   else
-    warn "این نصب‌کننده فقط Ubuntu 22.04 و 24.04 را پشتیبانی می‌کند."
+    warn "This installer supports Ubuntu 22.04 and 24.04 only."
     bad=1
   fi
-  [[ -d /run/systemd/system ]] && info "✓ systemd فعال است" || { warn "systemd در دسترس نیست."; bad=1; }
-  [[ $EUID -eq 0 ]] && info "✓ دسترسی root" || { warn "اسکریپت باید با root اجرا شود."; bad=1; }
+  [[ -d /run/systemd/system ]] && info "✓ systemd is active" || { warn "systemd is not available."; bad=1; }
+  [[ $EUID -eq 0 ]] && info "✓ root access" || { warn "Run this script as root."; bad=1; }
   ram="$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)"
   disk="$(df -Pm / | awk 'NR==2 {print $4}')"
   info "RAM: ${ram} MB"
-  info "فضای آزاد ریشه: ${disk} MB"
-  (( ram >= 1024 )) || warn "RAM کمتر از ۱ گیگابایت است؛ اجرای پنل ممکن است با کمبود حافظه روبه‌رو شود."
-  (( disk >= 3000 )) || warn "کمتر از ۳ گیگابایت فضای آزاد وجود دارد."
+  info "Root free space: ${disk} MB"
+  (( ram >= 1024 )) || warn "RAM is below 1 GB; the panel build may run out of memory."
+  (( disk >= 3000 )) || warn "Less than 3 GB of free disk space is available."
   ip="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org 2>/dev/null || true)"
-  [[ -n "$ip" ]] && info "IP عمومی: $ip" || { warn "تشخیص IP عمومی ناموفق بود."; bad=1; }
+  [[ -n "$ip" ]] && info "Public IP: $ip" || { warn "Could not detect the public IP address."; bad=1; }
   for port in 80 443 8000 8088; do
     holder="$(ss -Hltn "sport = :$port" 2>/dev/null | head -1 || true)"
     if [[ -n "$holder" ]]; then
       if [[ "$port" == 80 || "$port" == 443 ]]; then
-        info "پورت $port در حال استفاده است؛ پس از بررسی Nginx تنظیم می‌شود."
+        info "Port $port is in use; Nginx will be checked before configuration."
       else
-        warn "پورت داخلی $port از قبل اشغال است؛ احتمال تداخل وجود دارد."
+        warn "Internal port $port is already occupied; a conflict may occur."
         bad=1
       fi
-    else info "✓ پورت $port آزاد است"; fi
+    else info "OK: Port $port is available"; fi
   done
-  [[ $bad -eq 0 ]] || die "بررسی اولیه ناموفق بود؛ قبل از نصب موارد بالا را برطرف کنید."
+  [[ $bad -eq 0 ]] || die "Initial checks failed. Resolve the issues above before installing."
   SERVER_IP="$ip"
 }
 
 ask_settings(){
-  printf '\n  تنظیمات پنل\n'
-  read -r -p "  دامنه پنل (مثلاً panel.example.com): " DOMAIN
-  [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "دامنه معتبر نیست."
-  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR از قبل وجود دارد؛ نصب متوقف شد."
-  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" ]] || die "فایل تنظیم Nginx از قبل وجود دارد؛ برای جلوگیری از بازنویسی نصب متوقف شد."
-  [[ ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "پیوند Nginx از قبل وجود دارد؛ برای جلوگیری از تغییر سایت دیگر نصب متوقف شد."
+  printf '\n  Panel configuration\n'
+  read -r -p "  Panel domain (e.g. panel.example.com): " DOMAIN
+  [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || die "Invalid domain."
+  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; installation stopped."
+  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" ]] || die "Nginx configuration already exists; stopping to avoid overwriting it."
+  [[ ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "Nginx site link already exists; stopping to protect other sites."
   if command -v nginx >/dev/null 2>&1 && nginx -T 2>/dev/null | grep -Fq "server_name $DOMAIN;"; then
-    die "دامنه $DOMAIN در تنظیمات فعلی Nginx استفاده شده است."
+    die "Domain $DOMAIN is already used in the current Nginx configuration."
   fi
-  read -r -p "  ایمیل برای اعلان‌های گواهی (اختیاری، Enter برای رد کردن): " EMAIL
-  if [[ -n "$EMAIL" && ! "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then die "ایمیل معتبر نیست."; fi
-  read -r -p "  نام کاربری مدیر [admin]: " ADMIN_USER
+  read -r -p "  Certificate notification email (optional, press Enter to skip): " EMAIL
+  if [[ -n "$EMAIL" && ! "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then die "Invalid email address."; fi
+  read -r -p "  Admin username [admin]: " ADMIN_USER
   ADMIN_USER="${ADMIN_USER:-admin}"
-  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "نام کاربری باید ۳ تا ۳۲ نویسه باشد."
-  printf '  رمز مدیر (Enter = ساخت رمز تصادفی قوی): '
+  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "Username must be 3 to 32 characters."
+  printf '  Admin password (press Enter to generate a strong random password): '
   read -r -s ADMIN_PASS; printf '\n'
   if [[ -z "$ADMIN_PASS" ]]; then
     ADMIN_PASS="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)"
-    info "رمز تصادفی ساخته شد؛ در پایان فقط یک‌بار نمایش داده می‌شود."
+    info "A random password was generated; it will be displayed once at the end."
   else
-    [[ ${#ADMIN_PASS} -ge 14 ]] || die "رمز باید حداقل ۱۴ نویسه داشته باشد."
-    printf '  تکرار رمز مدیر: '
+    [[ ${#ADMIN_PASS} -ge 14 ]] || die "Password must be at least 14 characters."
+    printf '  Repeat admin password: '
     read -r -s ADMIN_PASS2; printf '\n'
-    [[ "$ADMIN_PASS" == "$ADMIN_PASS2" ]] || die "رمزها یکسان نیستند."
+    [[ "$ADMIN_PASS" == "$ADMIN_PASS2" ]] || die "Passwords do not match."
   fi
 }
 
 check_dns(){
-  log "بررسی انتشار DNS دامنه"
+  log "Checking domain DNS"
   local resolved="" i
   for i in {1..12}; do
     resolved="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
     [[ -n "$resolved" ]] && break
-    info "رکورد A هنوز پیدا نشده؛ تلاش $i از ۱۲"
+    info "A record not found yet; attempt $i of 12"
     sleep 5
   done
-  [[ -n "$resolved" ]] || die "رکورد A دامنه پیدا نشد."
+  [[ -n "$resolved" ]] || die "Domain A record was not found."
   if ! grep -qw "$SERVER_IP" <<< "$resolved"; then
-    die "رکورد A دامنه ($resolved) شامل IP این سرور ($SERVER_IP) نیست. DNS را اصلاح کنید."
+    die "Domain A record ($resolved) does not include this server IP ($SERVER_IP). Fix DNS and retry."
   fi
-  info "✓ دامنه به IP این سرور اشاره می‌کند: $SERVER_IP"
+  info "OK: Domain resolves to this server IP: $SERVER_IP"
 }
 
 install_packages(){
-  log "نصب پیش‌نیازها"
+  log "Installing prerequisites"
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg nginx certbot python3-certbot-nginx openssl git openssh-client
   if ! docker compose version >/dev/null 2>&1; then
@@ -118,11 +118,11 @@ install_packages(){
 }
 
 install_application(){
-  log "دریافت کد شاخه آزمایشی"
-  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR از قبل وجود دارد؛ برای جلوگیری از بازنویسی اطلاعات نصب متوقف شد."
+  log "Downloading application source"
+  [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; stopping to protect existing installation data."
   git clone --depth 1 --branch "$BRANCH" "$REPO" "$APP_DIR"
   cd "$APP_DIR"
-  [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf && -f uninstall-panel.sh ]] || die "ساختار پروژه ناقص است؛ فایل‌های اصلی نصب یا حذف پیدا نشدند."
+  [[ -f docker-compose.yml && -f backend/app/main.py && -f frontend-nginx.conf && -f uninstall-panel.sh ]] || die "Project structure is incomplete; required install or uninstall files are missing."
   install -d -m 755 /var/lib/openx-agent/run /var/lib/openx-agent/instances /etc/openx-agent/instances
   install -d -o root -g 10001 -m 0750 /etc/openx-backpack
   if [[ ! -s /etc/openx-backpack/node-encryption.key ]]; then
@@ -146,19 +146,19 @@ EOF
   chmod 600 .env
   chmod 755 "$APP_DIR/uninstall-panel.sh"
   docker compose config -q
-  log "ساخت و اجرای کانتینرها"
+  log "Building and starting containers"
   docker compose up -d --build
   local ok=false i
   for i in {1..40}; do
     if curl -fsS http://127.0.0.1:8000/api/health -o /tmp/openx-health.json && grep -q '"status":"ok"' /tmp/openx-health.json; then ok=true; break; fi
     sleep 3
   done
-  [[ "$ok" == true ]] || { docker compose logs --tail=100; die "API پس از ۱۲۰ ثانیه آماده نشد."; }
+  [[ "$ok" == true ]] || { docker compose logs --tail=100; die "API did not become ready within 120 seconds."; }
 }
 
 configure_web(){
-  log "پیکربندی Nginx"
-  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" && ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "مسیر تنظیم Nginx اشغال است؛ هیچ فایل موجودی بازنویسی نمی‌شود."
+  log "Configuring Nginx"
+  [[ ! -e "$NGINX_SITE" && ! -L "$NGINX_SITE" && ! -e "$NGINX_LINK" && ! -L "$NGINX_LINK" ]] || die "Nginx configuration path is occupied; no existing file will be overwritten."
   cat > "$NGINX_SITE" <<EOF
 # Managed by Open X Panel installer
 server {
@@ -178,23 +178,23 @@ EOF
   ln -sfn "$NGINX_SITE" "$NGINX_LINK"
   nginx -t
   systemctl reload nginx
-  log "گرفتن گواهی HTTPS"
+  log "Obtaining HTTPS certificate"
   local args=(--nginx --non-interactive --agree-tos -d "$DOMAIN" --redirect)
   if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
   certbot "${args[@]}"
   nginx -t
   systemctl reload nginx
-  curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "آزمون HTTPS ناموفق بود."
-  curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "آزمون پاسخ وب‌سرور داخلی ناموفق بود."
-  docker compose ps --status running | grep -q openx-panel-api || die "کانتینر API در وضعیت running نیست."
-  docker compose ps --status running | grep -q openx-panel-web || die "کانتینر وب در وضعیت running نیست."
-  openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -checkend 86400 >/dev/null || die "اعتبار گواهی TLS تأیید نشد."
+  curl -fsS --max-time 15 "https://$DOMAIN/api/health" | grep -q '"status":"ok"' || die "HTTPS health check failed."
+  curl -fsS --max-time 15 http://127.0.0.1:8088/ >/dev/null || die "Internal web server check failed."
+  docker compose ps --status running | grep -q openx-panel-api || die "API container is not running."
+  docker compose ps --status running | grep -q openx-panel-web || die "Web container is not running."
+  openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null | openssl x509 -noout -checkend 86400 >/dev/null || die "TLS certificate validation failed."
 }
 
 bootstrap(){
-  [[ $EUID -eq 0 ]] || die "اسکریپت را با root اجرا کنید."
+  [[ $EUID -eq 0 ]] || die "Run this script as root."
   . /etc/os-release
-  [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]] || die "فقط Ubuntu 22.04 و 24.04 پشتیبانی می‌شود."
+  [[ "$ID" == ubuntu && ( "$VERSION_ID" == "22.04" || "$VERSION_ID" == "24.04" ) ]] || die "Ubuntu 22.04 and 24.04 are the only supported versions."
   if ! command -v curl >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl iproute2 ca-certificates
@@ -202,8 +202,8 @@ bootstrap(){
 }
 
 main(){
-  printf '\n  Open X Panel V2 - نصب‌کننده شاخه آزمایشی\n'
-  printf '  نصب مرحله‌ای با بررسی سرور، DNS و HTTPS\n'
+  printf '\n  Open X Panel V2 - Experimental branch installer\n'
+  printf '  Guided setup with server, DNS, and HTTPS checks\n'
   bootstrap
   syscheck
   ask_settings
@@ -211,13 +211,13 @@ main(){
   install_packages
   install_application
   configure_web
-  log "پایان و بررسی نهایی"
-  printf '\n  ✓ پنل: https://%s\n' "$DOMAIN"
-  printf '  ✓ مدیر: %s\n' "$ADMIN_USER"
-  if [[ -n "$ADMIN_PASS" ]]; then printf '  رمز مدیر: %s\n' "$ADMIN_PASS"; fi
-  printf '  مسیر نصب: %s\n' "$APP_DIR"
-  printf '  مشاهده گزارش: cd %s && docker compose logs -f\n' "$APP_DIR"
-  printf '\n  بخش BackPack: نودهای نصب‌شده را از داخل پنل اضافه کنید؛ رمز SSH به‌صورت رمزنگاری‌شده نگهداری می‌شود.\n'
-  printf '  حذف محافظه‌کارانه: bash %s/uninstall-panel.sh\n\n' "$APP_DIR"
+  log "Final checks"
+  printf '\n  Panel: https://%s\n' "$DOMAIN"
+  printf '  Admin: %s\n' "$ADMIN_USER"
+  if [[ -n "$ADMIN_PASS" ]]; then printf '  Admin password: %s\n' "$ADMIN_PASS"; fi
+  printf '  Install directory: %s\n' "$APP_DIR"
+  printf '  View logs: cd %s && docker compose logs -f\n' "$APP_DIR"
+  printf '\n  BackPack: Add installed nodes from the panel. SSH passwords are stored encrypted.\n'
+  printf '  Safe uninstall: bash %s/uninstall-panel.sh\n\n' "$APP_DIR"
 }
 main "$@"
