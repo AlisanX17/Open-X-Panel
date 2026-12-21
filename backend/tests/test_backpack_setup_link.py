@@ -28,8 +28,14 @@ class SetupLinkApplyTests(unittest.TestCase):
         )
 
     @patch("app.backpack_client._run_remote", new_callable=AsyncMock)
+    def test_normalizes_wrapped_links_and_rejects_invalid_prefix(self, remote):
+        remote.return_value = "applied"
+        apply_setup_link_sync(7, "backpack://2.example-\nlink")
+        remote.assert_awaited_once_with(7, "backpack link apply backpack://2.example-link", timeout=180)
+
+    @patch("app.backpack_client._run_remote", new_callable=AsyncMock)
     def test_rejects_non_setup_link_and_control_characters(self, remote):
-        for link in ("https://example.com", "backpack://bad\nlink"):
+        for link in ("https://example.com", "backpack://bad\x00link"):
             with self.subTest(link=link):
                 with self.assertRaises(BackpackError):
                     apply_setup_link_sync(7, link)
