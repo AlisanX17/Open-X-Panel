@@ -37,6 +37,8 @@ jobs:
         run: |
           python -m compileall -q backend/app
           docker run --rm --entrypoint python openx-panel-api:test -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM; print("AES-GCM available")'
-      - name: Verify migrations in API image
+      - name: Validate frontend JavaScript
+        run: node --check assets/js/app.js
+      - name: Verify migrations and credential encryption in API image
         run: |
-          docker run --rm --entrypoint sh openx-panel-api:test -c 'test -f /srv/app/migrations/001_baseline.sql && test -f /srv/app/migrations/004_multi_server.sql && test -f /srv/app/migrations/005_backpack_fleet.sql'
+          docker run --rm --entrypoint python -e DATA_DIR=/tmp/openx-ci -e BACKPACK_KEY_FILE=/tmp/openx-ci/node.key openx-panel-api:test -c 'from pathlib import Path; import os; Path(os.environ["BACKPACK_KEY_FILE"]).parent.mkdir(parents=True, exist_ok=True); Path(os.environ["BACKPACK_KEY_FILE"]).write_bytes(b"x"*32); from app.db import migrate, tx; applied=migrate(); assert "005_backpack_fleet" in applied; from app import backpack_client; encrypted=backpack_client.encrypt_password("ci-secret"); assert backpack_client._decrypt(encrypted) == "ci-secret"; db=tx(False); ctx=db.__enter__(); assert ctx.execute("SELECT name FROM sqlite_master WHERE type=\"table\" AND name=\"backpack_nodes\"").fetchone(); db.__exit__(None,None,None); print("migration and AES-GCM round-trip passed")'
