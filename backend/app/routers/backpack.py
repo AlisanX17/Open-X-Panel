@@ -44,6 +44,44 @@ class TunnelName(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
+class TunnelApply(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    role: str
+    transport: str = "tcp"
+    tunnel_port: str = Field(min_length=1, max_length=64)
+    token: str = Field(min_length=16, max_length=256)
+    server_addr: str = ""
+    ports: str = ""
+    preset: str = "balanced"
+
+    @field_validator("name")
+    @classmethod
+    def valid_tunnel_name(cls, value):
+        value = value.strip()
+        if not NODE_NAME.fullmatch(value) or len(value) > 40:
+            raise ValueError("نام تونل معتبر نیست")
+        return value
+
+    @field_validator("role")
+    @classmethod
+    def valid_role(cls, value):
+        if value not in {"server", "client"}:
+            raise ValueError("نقش باید server یا client باشد")
+        return value
+
+    @field_validator("transport")
+    @classmethod
+    def valid_transport(cls, value):
+        if value not in {"tcp", "ws", "wss", "tls", "kcp", "quic", "grpc", "httpupgrade"}:
+            raise ValueError("نوع انتقال پشتیبانی نمی‌شود")
+        return value
+
+    @field_validator("token")
+    @classmethod
+    def strip_token(cls, value):
+        return value.strip()
+
+
 class PairCreate(BaseModel):
     left_node_id: int = Field(gt=0)
     left_tunnel: str = Field(min_length=1, max_length=64)
@@ -257,3 +295,31 @@ def tunnel_linktest(node_id: int, name: str, admin: dict = Depends(require_admin
 def tunnel_settings(node_id: int, name: str, admin: dict = Depends(require_admin)):
     data = TunnelName(name=name)
     return _call(node_id, "settings", {"name": data.name})
+
+
+@router.post("/nodes/{node_id}/tunnels")
+def apply_tunnel(node_id: int, data: TunnelApply, request: Request, admin: dict = Depends(require_admin)):
+    if data.role == "client" and not data.server_addr.strip():
+        raise HTTPException(422, "برای سمت کلاینت، آدرس نود سرور الزامی است")
+    if data.role == "server" and not data.ports.strip():
+        raise HTTPException(422, "برای سمت سرور، پورت‌های مقصد الزامی است")
+    if data.role == "client" and data.ports.strip():
+        raise HTTPException(422, "پورت‌های فوروارد فقط برای سمت سرور وارد می‌شوند")
+    body = {
+        "kind": "reverse",
+        "tunnel": {
+            "role": data.role,
+            "transport": data.transport,
+            "name": data.name,
+            "tunnelPort": data.tunnel_port.strip(),
+            "serverAddr": data.server_addr.strip(),
+            "token": data.token,
+            "ports": data.ports.strip(),
+            "preset": data.preset,
+        },
+    }
+    result = _call(node_id, "apply", body)
+    with tx() as db:
+        audit(db, admin["username"], "backpack_tunnel_applied",
+              f"node={node_id}; tunnel={data.name}; role={data.role}; created={bool(result.get('created'))}", client_ip(request))
+    return {"ok": True, "result": result}
