@@ -11,11 +11,25 @@ ask_domain(){
 }
 
 check_dns(){
-  local found
+  local found found6
   found="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
   [[ " $found " == *" $SELF_IP "* ]] && return 0
   warn "$DOMAIN resolves to '${found:-nothing}', not to $SELF_IP."
+  found6="$(getent ahostsv6 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
+  [[ -z "$found6" ]] || warn "$DOMAIN also has IPv6 answers: $found6 (remove stale AAAA records unless IPv6 reaches this server)."
   confirm IGNORE_DNS "Continue anyway?" || die "Fix the DNS A record and run again."
+}
+
+check_acme_http(){ # verify the temporary HTTP-01 path is served locally before asking the CA
+  local token="openx-acme-check-$$" body="$ACME_ROOT/.well-known/acme-challenge/openx-acme-check-$$"
+  install -d -m 755 "$(dirname "$body")"
+  printf '%s' "$token" >"$body"
+  if ! curl --noproxy '*' -fsS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>/dev/null | grep -qxF "$token"; then
+    rm -f "$body"
+    die "Nginx cannot serve the ACME challenge on local HTTP port 80. Check the active site configuration and anything listening on port 80."
+  fi
+  rm -f "$body"
+  say "Local ACME HTTP challenge check passed. The provider firewall must also allow inbound TCP port 80."
 }
 
 nginx_apply(){ nginx -t >/dev/null 2>&1 || { nginx -t >&2 || true; die "Nginx rejected the configuration."; }; systemctl reload nginx; }
@@ -98,10 +112,11 @@ configure_site(){ # configure_site static|panel
   if [[ ! -s "$cert" ]]; then
     render_site "$kind" http | write_file "$SITE" 644
     nginx_apply
+    check_acme_http
     say "Requesting the SSL certificate for $DOMAIN"
     local -a args=(certonly --webroot -w "$ACME_ROOT" -d "$DOMAIN" --non-interactive --agree-tos --keep-until-expiring)
     if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
-    certbot "${args[@]}" || die "Certificate request failed; see 'Type' and 'Detail' above. Check: A record = $SELF_IP, no wrong AAAA record, CDN proxy off, port 80 open in the provider firewall."
+    certbot "${args[@]}" || die "Certificate request failed. Read the Type/Detail above: connection reset/refused means inbound TCP port 80 is blocked, intercepted or forwarded elsewhere; timeout means routing/firewall; 404 means the challenge webroot is not served. Check provider firewall/NAT and remove incorrect AAAA records."
   fi
   printf '#!/bin/sh\nsystemctl reload nginx\n' | write_file "$R/etc/letsencrypt/renewal-hooks/deploy/openx-reload.sh" 755
   render_site "$kind" https | write_file "$SITE" 644
