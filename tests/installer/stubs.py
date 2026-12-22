@@ -50,7 +50,8 @@ elif name == "getent":
     if args[0] == "ahostsv4": print(os.environ["STUB_DNS"], "STREAM")
     else: sys.exit(2)
 elif name == "curl":
-    if "-o" in args: Path(args[args.index("-o") + 1]).write_text("true\n")
+    if any("codeload.github.com" in a for a in args): sys.stdout.buffer.write(Path(os.environ["STUB_TARBALL"]).read_bytes())
+    elif "-o" in args: Path(args[args.index("-o") + 1]).write_text("true\n")
     else: print('{"status":"ok"}')
 elif name == "id":
     print(10001)

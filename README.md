@@ -7,7 +7,7 @@
 بدون Docker: Backend، Agent و BackPack با systemd و Frontend با Nginx.
 
 ```bash
-bash install.sh   # روی هر دو سرور؛ اول می‌پرسد relay هستید یا exit. اول exit را نصب کنید.
+curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install.sh | sudo bash
 ```
 
 راهنمای کامل: [docs/DEPLOY.md](docs/DEPLOY.md) · امنیت: [docs/SECURITY.md](docs/SECURITY.md)

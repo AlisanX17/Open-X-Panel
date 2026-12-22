@@ -3,16 +3,27 @@
 set -Eeuo pipefail
 umask 022
 
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
-if [[ ! -f "$SRC/installer/lib/common.sh" ]]; then
-  # Run as a single downloaded file: fetch the project, then start again from it.
-  command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git ca-certificates; }
+# curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install.sh | sudo bash
+bootstrap(){ # piped from curl: download the whole project, then run it with the keyboard as input
+  local repo="${OPENX_REPO:-AlisanX17/Open-X-Panel}" ref="${OPENX_REF:-release/v2.0.0-one-command}" tmp input=/dev/null
+  [[ -n "${OPENX_ROOT:-}" || $EUID -eq 0 ]] || { echo "Run with sudo: curl -fsSL <url> | sudo bash" >&2; exit 1; }
   tmp="$(mktemp -d)"
-  git clone -q --depth 1 --branch "${OPENX_REF:-release/v2.0.0-one-command}" \
-    "${OPENX_REPO:-https://github.com/AlisanX17/Open-X-Panel.git}" "$tmp/src"
-  [[ -f "$tmp/src/installer/lib/common.sh" ]] || { echo "That branch does not contain the native installer." >&2; exit 1; }
-  exec bash "$tmp/src/install.sh" "$@"
+  trap "rm -rf -- '$tmp'" EXIT
+  echo "Downloading Open X Panel ($ref)..." >&2
+  curl -fsSL --proto '=https' --retry 3 "https://codeload.github.com/$repo/tar.gz/refs/heads/$ref" </dev/null \
+    | tar -xz -C "$tmp" --strip-components=1 || { echo "Download failed. Check access to GitHub." >&2; exit 1; }
+  [[ -f "$tmp/installer/flow.sh" ]] || { echo "Branch '$ref' does not contain the native installer." >&2; exit 1; }
+  # stdin is the script itself here, so questions must be read from the terminal
+  if { : </dev/tty; } 2>/dev/null; then input=/dev/tty; fi
+  bash "$tmp/install.sh" "$@" <"$input"
+}
+
+SELF="${BASH_SOURCE[0]:-}" # empty when piped into bash
+if [[ -z "$SELF" || ! -f "$(dirname "$SELF")/installer/flow.sh" ]]; then
+  bootstrap "$@"
+  exit
 fi
+SRC="$(cd "$(dirname "$SELF")" && pwd)"
 
 for lib in common txn system firewall backpack app nginx panel tunnel_common; do source "$SRC/installer/lib/$lib.sh"; done
 source "$SRC/installer/flow.sh"

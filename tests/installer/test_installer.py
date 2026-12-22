@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import pty
+import select
 import shutil
 import signal
 import sqlite3
@@ -278,6 +280,35 @@ exec {sys.executable} "$@"
         self.assertIn("2) exit", run.stderr)
         self.assertIn("Choose 1 (relay) or 2 (exit)", run.stderr)
         self.assertFalse((self.root / "stub/units").exists())
+
+    def test_curl_pipe_downloads_project_and_asks_on_the_terminal(self):
+        tarball = self.root / "src.tar.gz"
+        with tarfile.open(tarball, "w:gz") as tar:
+            for name in ("install.sh", "uninstall.sh", "installer"):
+                tar.add(REPO / name, "repo-branch/" + name)
+        env = dict(os.environ, PATH=f"{self.root}/bin:{os.environ['PATH']}", OPENX_ROOT=str(self.root),
+                   STUB_TARBALL=str(tarball))
+        pid, terminal = pty.fork()  # gives the child a real /dev/tty, as in an SSH session
+        if pid == 0:
+            os.chdir("/")
+            os.execvpe("bash", ["bash", "-c", f"cat '{REPO}/install.sh' | bash"], env)
+        output, answered = b"", False
+        try:
+            while True:
+                self.assertTrue(select.select([terminal], [], [], 20)[0], output)
+                chunk = os.read(terminal, 4096)
+                if not chunk:
+                    break
+                output += chunk
+                if not answered and b"Select 1 or 2" in output:
+                    os.write(terminal, b"3\n")
+                    answered = True
+        except OSError:  # the terminal closes when the installer exits
+            pass
+        os.waitpid(pid, 0)
+        os.close(terminal)
+        self.assertIn(b"Which server are you on now?", output)
+        self.assertIn(b"Choose 1 (relay) or 2 (exit)", output)
 
     def test_wrong_ip_changes_nothing(self):
         token = pairing.encode(spec())
