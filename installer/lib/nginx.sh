@@ -28,13 +28,18 @@ domain_taken(){ # another enabled site already uses this server_name
     END{exit !found}'
 }
 
+listen_on(){ # IPv4, plus IPv6 when the host has it: Let's Encrypt prefers an AAAA record
+  printf '    listen %s;\n' "$*"
+  if [[ -e "${OPENX_IF_INET6:-/proc/net/if_inet6}" ]]; then printf '    listen [::]:%s;\n' "$*"; fi
+}
+
 render_site(){ # render_site static|panel http|https
   local kind="$1" tls="$2" https_port="${HTTPS_PORT:-443}" suffix=""
   [[ "$https_port" == 443 ]] || suffix=":$https_port"
   cat <<NGINX
 # Managed by Open X Panel installer
 server {
-    listen 80;
+$(listen_on 80)
     server_name $DOMAIN;
     location ^~ /.well-known/acme-challenge/ { root $ACME_ROOT; }
 NGINX
@@ -43,7 +48,7 @@ NGINX
     location / { return 301 https://\$host$suffix\$request_uri; }
 }
 server {
-    listen $https_port ssl http2;
+$(listen_on "$https_port ssl http2")
     server_name $DOMAIN;
     ssl_certificate $R/etc/letsencrypt/live/$DOMAIN/fullchain.pem;
     ssl_certificate_key $R/etc/letsencrypt/live/$DOMAIN/privkey.pem;
@@ -96,7 +101,7 @@ configure_site(){ # configure_site static|panel
     say "Requesting the SSL certificate for $DOMAIN"
     local -a args=(certonly --webroot -w "$ACME_ROOT" -d "$DOMAIN" --non-interactive --agree-tos --keep-until-expiring)
     if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
-    certbot "${args[@]}" || die "Certificate request failed (is port 80 reachable from the internet?)."
+    certbot "${args[@]}" || die "Certificate request failed; see 'Type' and 'Detail' above. Check: A record = $SELF_IP, no wrong AAAA record, CDN proxy off, port 80 open in the provider firewall."
   fi
   printf '#!/bin/sh\nsystemctl reload nginx\n' | write_file "$R/etc/letsencrypt/renewal-hooks/deploy/openx-reload.sh" 755
   render_site "$kind" https | write_file "$SITE" 644

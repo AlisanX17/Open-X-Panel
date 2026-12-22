@@ -140,7 +140,7 @@ exec {sys.executable} "$@"
 
     def run_installer(self, script, *args, **extra):
         env = dict(os.environ, PATH=f"{self.root}/usr/local/bin:{self.root}/bin:{os.environ['PATH']}", OPENX_ROOT=str(self.root),
-                   BACKPACK_ASSETS=str(self.root / "release"), OPENX_PYTHON=str(self.root / "python"), OPENX_NONINTERACTIVE="1", OPENX_SETTLE_SECONDS="0",
+                   BACKPACK_ASSETS=str(self.root / "release"), OPENX_IF_INET6="/dev/null", OPENX_PYTHON=str(self.root / "python"), OPENX_NONINTERACTIVE="1", OPENX_SETTLE_SECONDS="0",
                    OPENX_RELAY_IP=RELAY, OPENX_EXIT_IP=EXIT, OPENX_DOMAIN="s.example.com",
                    OPENX_VERIFY_SECONDS="6", OPENX_HEALTH_TRIES="1")
         env.update(extra)
@@ -172,6 +172,9 @@ exec {sys.executable} "$@"
         self.assertNotIn(s["secret"], first.stderr + (self.root / "stub/calls.log").read_text())
         self.assertEqual((self.root / "etc/openx/tunnel.json").stat().st_mode & 0o777, 0o600)
         self.assertIn("listen 2443 ssl", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
+        site = (self.root / "etc/nginx/sites-available/openx.conf").read_text()
+        self.assertIn("listen [::]:80;", site)
+        self.assertIn("listen [::]:2443 ssl http2;", site)
         again = self.exit()
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(pairing.decode(again.stdout.strip())["secret"], s["secret"])
