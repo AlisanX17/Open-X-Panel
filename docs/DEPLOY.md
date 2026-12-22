@@ -8,7 +8,7 @@ Ubuntu 22.04 یا 24.04، دسترسی root، و برای هر سرور یک ر�
 یک اسکریپت برای هر دو سرور:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh | sudo bash
 ```
 
 اولین سؤال این است که الان روی کدام سرور هستید: `1` = relay (کاربران به آن وصل می‌شوند و پنل روی آن است)،
@@ -55,7 +55,7 @@ IP هر دو سرور و توکن را می‌گیرد؛ حالت، Transport و
 ## دستورهای دیگر با curl
 
 ```bash
-URL=https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install.sh
+URL=https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh
 curl -fsSL $URL | sudo bash -s -- token        # توکن جدید روی exit
 curl -fsSL $URL | sudo bash -s -- --uninstall  # حذف
 ```

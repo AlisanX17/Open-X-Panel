@@ -3,9 +3,9 @@
 set -Eeuo pipefail
 umask 022
 
-# curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/release/v2.0.0-one-command/install.sh | sudo bash
+# curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh | sudo bash
 bootstrap(){ # piped from curl: download the whole project, then run it with the keyboard as input
-  local repo="${OPENX_REPO:-AlisanX17/Open-X-Panel}" ref="${OPENX_REF:-release/v2.0.0-one-command}" tmp input=/dev/null
+  local repo="${OPENX_REPO:-AlisanX17/Open-X-Panel}" ref="${OPENX_REF:-main}" tmp input=/dev/null
   [[ -n "${OPENX_ROOT:-}" || $EUID -eq 0 ]] || { echo "Run with sudo: curl -fsSL <url> | sudo bash" >&2; exit 1; }
   tmp="$(mktemp -d)"
   trap "rm -rf -- '$tmp'" EXIT
