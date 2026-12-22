@@ -1,13 +1,41 @@
 # BackPack installation and tunnel lifecycle.
 BP_VERSION=v2.0.0
 
+# A BackPack that was on the server before Open X (or another version) is removed.
+# Order matters: the new one is downloaded and verified before anything is deleted.
 install_backpack(){
-  local had=yes
-  command -v backpack >/dev/null || had=no
+  local old replace="" target="$R/usr/local/bin/backpack"
+  old="$(command -v backpack || true)"
+  if [[ -n "$old" ]]; then
+    if [[ -z "$(state_get ROLE)" ]] || ! { backpack version --json 2>/dev/null || true; } | grep -qF "$BP_VERSION"; then replace=1; fi
+  fi
   say "Installing BackPack $BP_VERSION"
-  [[ "$had" == yes ]] || txn_undo rm -f -- "$R/usr/local/bin/backpack"
-  bash "$SRC/backend/remote/install-backpack.sh" </dev/null || die "BackPack $BP_VERSION could not be installed (see above). Offline: set BACKPACK_ASSETS."
+  txn_backup "$target"; txn_backup "$R/etc/backpack"
+  BACKPACK_REPLACE="$replace" bash "$SRC/backend/remote/install-backpack.sh" </dev/null \
+    || die "BackPack $BP_VERSION could not be installed (see above). Nothing was removed. Offline: set BACKPACK_ASSETS."
+  [[ -z "$replace" ]] || remove_old_backpack "$old" "$target"
   hash -r
+}
+
+remove_old_backpack(){ # remove_old_backpack OLD_BINARY NEW_BINARY
+  local path unit keep="$STATE/backpack-old-$(date +%Y%m%d-%H%M%S)"
+  warn "Removing the previous BackPack and its tunnels. A copy of its settings is kept in $keep"
+  install -d -m 700 "$keep"
+  if [[ -d "$TXN/files$R/etc/backpack" ]]; then cp -a "$TXN/files$R/etc/backpack" "$keep/etc-backpack"; fi
+  : >"$TXN/bp.old"
+  txn_post bp_restart_previous "$TXN/bp.old"
+  while read -r path; do
+    unit="$(basename "$path")"
+    cp -a "$path" "$keep/"; txn_backup "$path"
+    if systemctl is-active --quiet "$unit"; then echo "$unit" >>"$TXN/bp.old"; fi
+    if systemctl is-enabled --quiet "$unit"; then txn_post systemctl enable "$unit"; fi
+    systemctl disable --now "$unit" >/dev/null 2>&1 || true
+    rm -f "$path"
+  done < <(bp_units)
+  systemctl stop 'backpack*' >/dev/null 2>&1 || true # instances of template units
+  systemctl daemon-reload
+  find "$R/etc/backpack" -mindepth 1 ! -name install_path -delete
+  if [[ "$1" != "$2" ]]; then txn_backup "$1"; rm -f "$1"; fi
 }
 
 # BackPack names its own units, so snapshot the set instead of guessing names.

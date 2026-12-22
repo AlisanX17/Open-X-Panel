@@ -24,7 +24,20 @@ import tunnel  # noqa: E402
 
 RELAY, EXIT = "192.0.2.10", "198.51.100.20"
 STUBS = ("apt-get", "systemctl", "ufw", "certbot", "nginx", "getent", "curl", "id", "useradd", "groupadd",
-         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl", "backpack")
+         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl")
+
+
+def fake_release(folder, binary_text):
+    """A release archive plus SHA256SUMS, as BackPack publishes them."""
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
+    folder.mkdir(exist_ok=True)
+    asset = folder / f"backpack_linux_{arch}.tar.gz"
+    (folder / "backpack").write_text(binary_text)
+    (folder / "backpack").chmod(0o755)
+    with tarfile.open(asset, "w:gz") as tar:
+        tar.add(folder / "backpack", "backpack")
+    (folder / "SHA256SUMS").write_text(f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n")
+    return folder
 
 
 def spec(mode="reverse", transport="tcp", ports="443,9000-9002"):
@@ -76,13 +89,10 @@ class BackPackInstall(unittest.TestCase):
     def install(self, tamper=False):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
-        arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.uname().machine]
-        asset = root / f"backpack_linux_{arch}.tar.gz"
-        (root / "backpack").write_text("#!/bin/sh\n")
-        with tarfile.open(asset, "w:gz") as tar:
-            tar.add(root / "backpack", "backpack")
-        digest = hashlib.sha256(asset.read_bytes()).hexdigest()
-        (root / "SHA256SUMS").write_text(f"{'0' * 64 if tamper else digest}  {asset.name}\n")
+        fake_release(root, "#!/bin/sh\n")
+        if tamper:
+            sums = root / "SHA256SUMS"
+            sums.write_text("0" * 64 + sums.read_text()[64:])
         env = dict(os.environ, OPENX_ROOT=str(root / "fs"), BACKPACK_ASSETS=str(root))
         run = subprocess.run(["bash", str(REPO / "backend/remote/install-backpack.sh")], env=env, capture_output=True)
         return run.returncode, root / "fs/usr/local/bin/backpack"
@@ -108,6 +118,9 @@ class Flows(unittest.TestCase):
         for name in STUBS:
             (self.root / "bin" / name).symlink_to(HERE / "stubs.py")
         os.chmod(HERE / "stubs.py", 0o755)
+        (self.root / "stub/backpack").symlink_to(HERE / "stubs.py")
+        self.backpack = f'#!/bin/sh\nexec "{self.root}/stub/backpack" "$@"\n'
+        fake_release(self.root / "release", self.backpack)
         python = self.root / "python"
         python.write_text(f'''#!/bin/sh
 if [ "$1 $2" = "-m venv" ]; then mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit ${{STUB_PIP_RC:-0}}\\n' > "$3/bin/pip"; chmod +x "$3/bin/pip"; exit 0; fi
@@ -126,8 +139,8 @@ exec {sys.executable} "$@"
             pid.unlink()
 
     def run_installer(self, script, *args, **extra):
-        env = dict(os.environ, PATH=f"{self.root}/bin:{os.environ['PATH']}", OPENX_ROOT=str(self.root),
-                   OPENX_PYTHON=str(self.root / "python"), OPENX_NONINTERACTIVE="1", OPENX_SETTLE_SECONDS="0",
+        env = dict(os.environ, PATH=f"{self.root}/usr/local/bin:{self.root}/bin:{os.environ['PATH']}", OPENX_ROOT=str(self.root),
+                   BACKPACK_ASSETS=str(self.root / "release"), OPENX_PYTHON=str(self.root / "python"), OPENX_NONINTERACTIVE="1", OPENX_SETTLE_SECONDS="0",
                    OPENX_RELAY_IP=RELAY, OPENX_EXIT_IP=EXIT, OPENX_DOMAIN="s.example.com",
                    OPENX_VERIFY_SECONDS="6", OPENX_HEALTH_TRIES="1")
         env.update(extra)
@@ -309,6 +322,43 @@ exec {sys.executable} "$@"
         os.close(terminal)
         self.assertIn(b"Which server are you on now?", output)
         self.assertIn(b"Choose 1 (relay) or 2 (exit)", output)
+
+    def previous_backpack(self):
+        files = {"usr/local/bin/backpack": self.backpack + "# previous\n",
+                 "etc/backpack/mine.toml": "old tunnel\n",
+                 "etc/systemd/system/backpack-mine.service": "[Service]\n"}
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        (self.root / "usr/local/bin/backpack").chmod(0o755)
+        (self.root / "stub/units").write_text(json.dumps({"backpack-mine.service": {"active": True, "enabled": True}}))
+        return files
+
+    def test_previous_backpack_is_replaced(self):
+        files = self.previous_backpack()
+        result = self.exit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "usr/local/bin/backpack").read_text(), self.backpack)
+        for name in ("etc/backpack/mine.toml", "etc/systemd/system/backpack-mine.service"):
+            self.assertFalse((self.root / name).exists(), name)
+        kept = next((self.root / "var/lib/openx").glob("backpack-old-*"))
+        self.assertEqual((kept / "etc-backpack/mine.toml").read_text(), files["etc/backpack/mine.toml"])
+        self.assertFalse(self.units()["backpack-mine.service"]["active"])
+        # a second run must not wipe the tunnel Open X itself created
+        again = self.exit()
+        self.assertNotIn("Removing the previous", again.stderr)
+
+    def test_previous_backpack_survives_a_failed_install(self):
+        for extra in (dict(BACKPACK_ASSETS="/nonexistent"), dict(STUB_FAIL="certbot")):
+            with self.subTest(extra=extra):
+                files = self.previous_backpack()
+                result = self.exit(**extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("rollback step failed", result.stderr)
+                for name, text in files.items():
+                    self.assertEqual((self.root / name).read_text(), text, name)
+                unit = self.units()["backpack-mine.service"]
+                self.assertTrue(unit["active"] and unit["enabled"])
 
     def test_wrong_ip_changes_nothing(self):
         token = pairing.encode(spec())
