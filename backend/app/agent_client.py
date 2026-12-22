@@ -73,22 +73,31 @@ def call_for(server_id, method, path, body=None, raw=False, timeout=60):
 
     with tx(False) as db:
         row = db.execute(
-            "SELECT agent_socket, token_file FROM vpn_servers WHERE id=?",
+            "SELECT agent_socket, token_file, remote_node_id FROM vpn_servers WHERE id=?",
             (server_id,)
         ).fetchone()
 
     if not row:
         raise AgentError("سرور VPN پیدا نشد", 404)
 
+    if row["remote_node_id"] is not None:
+        from . import backpack_client
+        try:
+            result = backpack_client.run_agent_rpc_sync(
+                int(row["remote_node_id"]), method, path, body, timeout
+            )
+            if raw:
+                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+            return result
+        except backpack_client.BackpackError as exc:
+            raise AgentError(str(exc), 503) from exc
+
     try:
-        socket_rel = Path(row["agent_socket"]).relative_to(
-            "/var/lib/openx-agent/instances"
-        )
-        token_rel = Path(row["token_file"]).relative_to(
-            "/etc/openx-agent/instances"
-        )
-        socket_path = Path("/agent-instances") / socket_rel
-        token_path = Path("/agent-configs") / token_rel
+        # Stored paths must stay inside the agent directories.
+        socket_path = Path(row["agent_socket"]).resolve()
+        token_path = Path(row["token_file"]).resolve()
+        socket_path.relative_to(config.AGENT_INSTANCES_DIR.resolve())
+        token_path.relative_to(config.AGENT_CONFIGS_DIR.resolve())
         token = token_path.read_text(encoding="utf-8").strip()
     except (ValueError, OSError):
         raise AgentError("دسترسی به تنظیمات Agent این سرور برقرار نیست", 503)

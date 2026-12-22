@@ -1,72 +1,72 @@
-# نصب و ارتقا — نسخه ۲.۰.۰ (پنل OpenVPN)
+# نصب و نگهداری (Native، بدون Docker)
 
-> فقط پوشه `/opt/Open-X-Panel`، volume پنل، سرویس جدید `openx-agent` و (در مرحلهٔ آخر) تنظیمات `openvpn-server@server` دست می‌خورند.
-> پورت‌های 80/443، Cloudflare Tunnel و سرویس‌های دیگر (Fars Chat، Artemis، X7) تغییری نمی‌کنند.
+Ubuntu 22.04 یا 24.04، دسترسی root، و برای هر سرور یک رکورد DNS از نوع A.
+دامنه هر سرور فقط برای گواهی SSL همان سرور است.
 
-## معماری
-- **پنل** (کانتینر بدون دسترسی root): دیتابیس، کاربران، حجم و زمان، رابط وب.
-- **openx-agent** (سرویس کوچک روی خود VPS، فقط کتابخانهٔ استاندارد پایتون): با easy-rsa گواهی می‌سازد/باطل می‌کند، فایل `.ovpn` می‌سازد، اتصال را قطع می‌کند و مصرف را از OpenVPN می‌خواند.
-- ارتباط پنل و agent فقط از طریق یک **Unix socket** است (`/var/lib/openx-agent/run/agent.sock`)، نه شبکه، و هر درخواست توکن دارد.
+## نصب
 
-## ۱) پشتیبان‌گیری (الزامی)
+یک اسکریپت برای هر دو سرور:
+
 ```bash
-mkdir -p /root/openx-backups && TS=$(date +%Y%m%d-%H%M%S)
-tar czf /root/openx-backups/files-$TS.tgz -C /opt Open-X-Panel
-docker run --rm -v open-x-panel_openx-data:/data -v /root/openx-backups:/b alpine tar czf /b/data-$TS.tgz -C /data .
-cp -a /etc/openvpn/server /root/openx-backups/openvpn-server-$TS
+bash install.sh
 ```
 
-## ۲) کپی فایل‌ها
-`index.html`، `assets/`، `backend/`، `agent/` و `docs/` را روی `/opt/Open-X-Panel` کپی کنید. فایل‌های `.env`، `docker-compose.yml` و `frontend-nginx.conf` سرور را **با فایل بسته جایگزین نکنید**.
+اولین سؤال این است که الان روی کدام سرور هستید: `1` = relay (کاربران به آن وصل می‌شوند و پنل روی آن است)،
+`2` = exit (سرور خارج). **اول exit را نصب کنید**، چون توکن آنجا ساخته می‌شود.
 
-## ۳) نصب agent (OpenVPN را restart نمی‌کند)
-```bash
-cd /opt/Open-X-Panel/agent && bash install.sh
-```
-خروجی باید `active` را نشان بدهد. این اسکریپت `AGENT_TOKEN` را خودش در `.env` می‌نویسد (بدون چاپ).
+### exit (گزینه ۲)
 
-## ۴) اتصال کانتینر پنل به agent
-در `docker-compose.yml` سرور، زیر `volumes:` سرویس `openx-api` یک خط اضافه کنید:
-```bash
-cd /opt/Open-X-Panel
-sed -i 's#^\([[:space:]]*\)- openx-data:/data$#&\n\1- /var/lib/openx-agent/run:/agent#' docker-compose.yml
-grep -n "agent" docker-compose.yml
-```
+می‌پرسد: IP سرور relay، IP سرور exit، دامنه این سرور، ایمیل (اختیاری)، BBR، حالت `reverse` یا `direct`،
+Transport، پورت تونل، پورت سرویس‌ها (مثل `8443,2096`)، پورت HTTPS. در پایان **Pairing Token** چاپ می‌شود.
 
-## ۵) اجرای پنل
-```bash
-docker compose up -d --build openx-api
-docker compose restart openx-web
-docker logs --tail=20 openx-panel-api
-curl -s http://127.0.0.1:8000/api/health
-```
-باید نسخه `2.0.0` را ببینید. migration جدید (`003_vpn`) خودکار و با پشتیبان از دیتابیس اعمال می‌شود؛ جدول‌های قدیمی حذف نمی‌شوند.
+| حالت | جهت اتصال | Transport |
+|---|---|---|
+| reverse | exit به relay | tcp tcpmux stealth pck ws wsmux kcp quic udp xdi |
+| direct | relay به exit | pck (پیشنهادی) · xdi · sni |
 
-## ۶) فعال‌سازی مدیریت OpenVPN (⚠ چند ثانیه قطع اتصال)
-بدون این مرحله، ساخت کاربر و دانلود کانفیگ کار می‌کند ولی «آنلاین‌ها»، شمارش حجم و قطع کاربر کار نمی‌کند. زمانی اجرا کنید که کاربران وصل نیستند یا قطع چند ثانیه‌ای مهم نیست.
-```bash
-cd /opt/Open-X-Panel/agent && bash enable-management.sh
-```
-دو خط به `server.conf` اضافه می‌کند (`management` روی 127.0.0.1 با رمز، و `client-config-dir`)، از فایل پشتیبان می‌گیرد، OpenVPN را restart می‌کند و اگر بالا نیامد تنظیمات قبلی را خودش برمی‌گرداند.
+`wss` و `wssmux` گواهی اختصاصی لازم دارند و در نصب‌کننده نیستند؛ از منوی `backpack` ساخته می‌شوند.
+در `xdi`/`sni` حالت direct، سرویس exit باید روی `0.0.0.0` یا `10.10.0.2` گوش دهد.
+پورت‌ها TCP هستند؛ UDP forwarding را در صورت نیاز از منوی BackPack فعال کنید.
 
-## نکات عملکرد
-- مصرف هر ۱۰ ثانیه از OpenVPN خوانده و هر ۱۵ ثانیه محدودیت‌ها اعمال می‌شود؛ پس ممکن است کاربر چند ثانیه بعد از اتمام حجم/زمان هنوز وصل بماند و چند مگابایت بیشتر مصرف کند. ترافیک ثانیه‌های آخرِ پیش از قطع اتصال ممکن است شمرده نشود.
-- قطع کامل است (نه کاهش سرعت): کاربر غیرفعال با فایلی در `ccd` رد می‌شود و اتصال فعلی‌اش بسته می‌شود. تمدید، دوباره فعالش می‌کند و **نیازی به فایل `.ovpn` جدید نیست**.
-- حذف کاربر، گواهی را باطل می‌کند (CRL). نام کاربری حذف‌شده دوباره قابل استفاده نیست.
-- اگر پنل خاموش باشد، محدودیت جدیدی اعمال نمی‌شود (docker آن را خودکار دوباره بالا می‌آورد).
-- مصرف فقط تا زمانی که مدیریت OpenVPN فعال است شمرده می‌شود.
+### relay (گزینه ۱)
 
-## بازگردانی
-```bash
-cd /opt/Open-X-Panel && docker compose down
-docker run --rm -v open-x-panel_openx-data:/data -v /root/openx-backups:/b alpine sh -c "rm -rf /data/* && tar xzf /b/data-<TS>.tgz -C /data"
-tar xzf /root/openx-backups/files-<TS>.tgz -C /opt && docker compose up -d --build openx-api
-# برگرداندن تنظیمات OpenVPN (در صورت نیاز):
-cp /etc/openvpn/server/server.conf.bak-<TS> /etc/openvpn/server/server.conf && systemctl restart openvpn-server@server
-# حذف agent: bash /opt/Open-X-Panel/agent/uninstall.sh
-```
+IP هر دو سرور و توکن را می‌گیرد؛ حالت، Transport و پورت‌ها از توکن خوانده می‌شوند. سپس تونل ساخته و
+**با عبور واقعی داده تا سرور exit و برگشت** آزمایش می‌شود. اگر پاسخی نیاید، نصب برگردانده می‌شود.
+بعد دامنه relay، BBR، پورت HTTPS، مدیر پنل و SSL.
 
-## فراموشی رمز مدیر
-```bash
-docker compose exec openx-api python -m app.cli reset-password <username>
-```
+پورت‌های فایروال ارائه‌دهنده: ۸۰ و پورت HTTPS روی هر دو سرور؛ در reverse پورت تونل روی relay،
+در direct پورت تونل روی exit؛ و پورت‌های سرویس روی relay.
+
+## نگهداری
+
+| کار | دستور |
+|---|---|
+| وضعیت | `systemctl status openx-panel openx-probe openx-tunnel` |
+| لاگ | `journalctl -u openx-panel -f` |
+| توکن جدید (روی exit) | `bash /opt/openx/current/install.sh token` |
+| بازیابی رمز مدیر | `openx-cli reset-password <username>` |
+| به‌روزرسانی / تغییر تنظیم | اجرای دوباره `install.sh` از سورس جدید |
+| حذف (داده حفظ می‌شود) | `bash /opt/openx/current/uninstall.sh` |
+| حذف کامل | `bash /opt/openx/current/uninstall.sh --purge` |
+
+مسیرها: کد `/opt/openx/current`، دیتابیس `/var/lib/openx/panel`، اسرار `/etc/openx`.
+اگر تنها آدرس قابل دسترس PyPI یک mirror است، `PIP_INDEX_URL` را تنظیم کنید.
+
+## Rollback
+
+هر خطا فایل‌ها، سرویس‌ها، قوانین UFW، تنظیم Nginx، تنظیم تونل و دیتابیس را به وضعیت قبل برمی‌گرداند.
+بسته‌های apt و گواهی‌های صادرشده باقی می‌مانند.
+
+## مهاجرت از نصب Docker
+
+نصب relay، دیتابیس volume قدیمی، کلید رمزنگاری و رمزهای `/opt/open-x-panel/.env` را کپی می‌کند
+و سایت Nginx قدیمی را غیرفعال می‌کند. کانتینرها و داده قدیمی حذف نمی‌شوند. پیش از مهاجرت کانتینرها را متوقف کنید.
+
+## اجرای غیرتعاملی
+
+هر پرسش با متغیر `OPENX_<NAME>` پاسخ داده می‌شود (مثلاً `OPENX_DOMAIN`)، همراه `OPENX_NONINTERACTIVE=1`.
+توکن: `OPENX_TOKEN_FILE=/root/token`.
+
+## BackPack
+
+نسخه v2.0.0 مستقیم از ریلیز رسمی با بررسی SHA-256 نصب می‌شود. نصب آفلاین: آرشیو و `SHA256SUMS` را در یک پوشه بگذارید و `BACKPACK_ASSETS=/path` را تنظیم کنید.

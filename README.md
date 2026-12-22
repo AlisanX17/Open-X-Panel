@@ -1,44 +1,27 @@
-# Open X Panel
+# Open X Panel V2
 
-داشبورد فارسی و راست‌چین برای مدیریت تنظیمات خود پنل و پایش فقط‌خواندنی منابع میزبان.
+پنل فارسی مدیریت مشتریان، سرویس‌ها، سفارش‌ها، پرداخت‌ها و سرورهای VPN.
 
-## امکانات نسخه 0.2.0
+## نصب Native روی Ubuntu 22.04 / 24.04
 
-- ورود مدیر با رمز عبور محیطی، هش PBKDF2 و نشست تصادفی HttpOnly.
-- محدودسازی تلاش‌های ورود در هر پردازه.
-- نمایش زنده CPU، RAM، فضای دیسک و زمان روشن‌بودن میزبان API.
-- ثبت رویدادهای ورود، خروج و تغییر تنظیمات در SQLite.
-- تنظیم نام پنل و منطقه زمانی.
-- نمایش نسخه API و راهنمای به‌روزرسانی دستی.
-- اجرای کانتینر با کاربر غیرریشه، فایل‌سیستم فقط‌خواندنی و بدون Linux capabilities.
+بدون Docker: Backend، Agent و BackPack با systemd و Frontend با Nginx.
 
-## راه‌اندازی
+```bash
+bash install.sh   # روی هر دو سرور؛ اول می‌پرسد relay هستید یا exit. اول exit را نصب کنید.
+```
 
-1. روی سرور Docker و Docker Compose نصب باشد.
-2. مخزن را دریافت کنید و وارد پوشه پروژه شوید.
-3. از فایل `.env.example` یک فایل خصوصی به نام `.env` بسازید.
-4. `ADMIN_PASSWORD` را به رمز قوی با حداقل 14 نویسه و `SESSION_SECRET` را به مقدار تصادفی با حداقل 32 نویسه تغییر دهید.
-5. مقدار `ALLOWED_HOSTS` را فقط به دامنه واقعی پنل محدود کنید.
-6. در محیط دارای HTTPS مقدار `COOKIE_SECURE=true` باقی بماند.
-7. اجرا: `docker compose up -d --build`
-8. API به صورت پیش‌فرض فقط روی `127.0.0.1:8000` در دسترس است؛ آن را پشت reverse proxy دارای HTTPS قرار دهید و فایل `.env` را منتشر نکنید.
+راهنمای کامل: [docs/DEPLOY.md](docs/DEPLOY.md) · امنیت: [docs/SECURITY.md](docs/SECURITY.md)
 
-برای آزمایش محلی، مقدار `COOKIE_SECURE=false` را فقط روی localhost تنظیم کنید. هرگز این گزینه را روی سرویس عمومی خاموش نکنید.
+## وضعیت آزمون
 
-## ساختار
+منطق نصب‌کننده با دستورهای شبیه‌سازی‌شده آزمون شده است (`tests/installer`). هنوز روی دو VPS واقعی با
+BackPack، systemd، Nginx و Certbot واقعی اجرا نشده است.
 
-- `index.html` — داشبورد
-- `assets/` — ظاهر و تعاملات رابط
-- `backend/app.py` — API احراز هویت، تنظیمات، گزارش و مانیتورینگ فقط‌خواندنی
-- `docker-compose.yml` — اجرای API
-- `docs/SECURITY.md` — ملاحظات امنیتی
+## Remote OpenVPN node (exit server)
 
-## محدوده و محدودیت‌ها
+1. Add the exit VPS in **BackPack → Add node** using SSH root credentials. The host-key fingerprint is pinned on first connection; verify it independently.
+2. On that node card, choose **Install OpenVPN**. The panel installs a dedicated OpenVPN instance under `/etc/openvpn/server/openx`, a separate Agent service, and an SSH stdio bridge. Existing OpenVPN/BackPack services and their directories are not overwritten.
+3. The panel manages remote users and pulls online/usage state over the existing pinned SSH connection. No public Agent management port is opened.
+4. Open the selected UDP/TCP VPN port in the provider firewall/security group. The installer adds only its own host iptables rules.
+5. To remove the remote VPN, delete its users first, then use **Servers → Remove exit server**. The dedicated Open-X instance is removed; packages and unrelated services remain.
 
-این پروژه ابزار عمومی پایش میزبان و مدیریت تنظیمات خودش است. هیچ فرمان شل اجرا نمی‌کند، سرویس شبکه را تغییر نمی‌دهد و حساب یا فایل پیکربندی VPN ایجاد/توزیع/لغو نمی‌کند. آمار سرور از همان میزبانی گرفته می‌شود که API روی آن اجرا شده است؛ این نسخه هنوز چندسروری یا چندمدیره نیست.
-
-این نسخه starter است و هنوز MFA، بازیابی رمز، مدیریت چند مدیر و rate-limit توزیع‌شده ندارد. پیش از انتشار عمومی، تنظیمات reverse proxy، TLS، محدودیت دسترسی شبکه و پشتیبان‌گیری باید بررسی شوند.
-
-## License
-
-MIT

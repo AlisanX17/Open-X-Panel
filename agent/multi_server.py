@@ -16,6 +16,7 @@ AGENT_ROOT = Path("/etc/openx-agent/instances")
 STATE_ROOT = Path("/var/lib/openx-agent/instances")
 PUBLIC_IP = os.environ.get("OPENX_PUBLIC_IP", "141.11.0.48")
 AGENT_SCRIPT = "/opt/openx-agent/openx-agent.py"
+PANEL_UID = int(os.environ.get("OPENX_SOCKET_UID", "10001"))  # user that runs the panel
 
 
 def run(args, *, cwd=None, timeout=180):
@@ -88,11 +89,11 @@ def create_server(server_id, name, port, protocol, subnet):
         conf_dir.mkdir(mode=0o700)
         created.append(conf_dir)
         agent_dir.mkdir(mode=0o750)
-        os.chown(agent_dir, 0, 10001)
+        os.chown(agent_dir, 0, PANEL_UID)
         agent_dir.chmod(0o750)
         created.append(agent_dir)
         state_dir.mkdir(mode=0o750)
-        os.chown(state_dir, 0, 10001)
+        os.chown(state_dir, 0, PANEL_UID)
         os.chmod(state_dir, 0o750)
         (state_dir / "run").mkdir(mode=0o755, exist_ok=True)
         created.append(state_dir)
@@ -129,7 +130,7 @@ def create_server(server_id, name, port, protocol, subnet):
         token = secrets.token_urlsafe(48)
         token_file = agent_dir / "token"
         token_file.write_text(token + "\n")
-        os.chown(token_file, 0, 10001)
+        os.chown(token_file, 0, PANEL_UID)
         token_file.chmod(0o640)
 
         env_file = agent_dir / "instance.env"
@@ -141,7 +142,7 @@ def create_server(server_id, name, port, protocol, subnet):
             f"OPENX_TOKEN_FILE={token_file}\n"
             f"OPENX_MGMT_PORT={mgmt_port}\n"
             f"OPENX_MGMT_PW_FILE={conf_dir}/mgmt.pw\n"
-            "OPENX_SOCKET_UID=10001\n"
+            f"OPENX_SOCKET_UID={PANEL_UID}\n"
         )
         env_file.chmod(0o600)
 

@@ -2,3 +2,5 @@ fastapi==0.115.12
 uvicorn[standard]==0.34.2
 psutil==7.0.0
 tzdata==2026.6
+asyncssh==2.21.1
+cryptography==45.0.7

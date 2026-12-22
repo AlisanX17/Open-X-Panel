@@ -1,0 +1,18 @@
+[Unit]
+Description=Open X Panel host agent (OpenVPN helper)
+After=network.target
+
+[Service]
+Environment=OPENX_SOCKET_UID=@PANEL_UID@
+Environment=OPENX_PUBLIC_IP=@PUBLIC_IP@
+ExecStart=/usr/bin/python3 /opt/openx-agent/openx-agent.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc/openvpn/server /var/lib/openx-agent
+
+[Install]
+WantedBy=multi-user.target

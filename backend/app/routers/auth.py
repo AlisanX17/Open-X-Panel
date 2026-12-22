@@ -7,9 +7,20 @@ from pydantic import BaseModel, Field
 from .. import config
 from ..db import audit, get_settings, now_iso, tx
 from ..security import (DUMMY_HASH, check_password_strength, client_ip, current_admin, hash_password,
-                        limiter, token_digest, verify_password, cookie_secure, forwarded_proto)
+                        limiter, token_digest, verify_password)
 
 router = APIRouter(tags=["auth"])
+
+
+def _secure_cookie(request: Request) -> bool:
+    """Set Secure only when the externally visible request is HTTPS.
+
+    Uvicorn is started with --proxy-headers, so request.url.scheme reflects
+    the trusted reverse-proxy X-Forwarded-Proto value. This also allows the
+    documented plain-HTTP development/alternate-port setup to retain a
+    session instead of silently dropping a Secure cookie.
+    """
+    return config.COOKIE_SECURE and request.url.scheme.lower() == "https"
 
 
 class LoginInput(BaseModel):
@@ -24,8 +35,6 @@ class PasswordChangeInput(BaseModel):
 
 @router.post("/login")
 def login(data: LoginInput, request: Request, response: Response):
-    if str(config.COOKIE_SECURE).lower() == "true" and forwarded_proto(request) == "http":
-        raise HTTPException(400, "ورود روی HTTP ممکن نیست؛ با HTTPS وارد شوید یا COOKIE_SECURE=auto تنظیم کنید")
     ip = client_ip(request)
     username = data.username.strip()
     keys = [f"ip:{ip}", f"user:{username.lower()}"]
@@ -54,7 +63,7 @@ def login(data: LoginInput, request: Request, response: Response):
                    (token_digest(token), admin["username"], int(time.time()) + seconds))
         db.execute("UPDATE admins SET last_login_at=? WHERE id=?", (now_iso(), admin["id"]))
         audit(db, admin["username"], "login_success", "ورود مدیر", ip)
-    response.set_cookie("ox_session", token, httponly=True, secure=cookie_secure(request),
+    response.set_cookie("ox_session", token, httponly=True, secure=_secure_cookie(request),
                         samesite="strict", max_age=seconds, path="/")
     return {"ok": True, "username": admin["username"], "role": admin["role"]}
 
@@ -65,7 +74,7 @@ def logout(request: Request, response: Response, admin: dict = Depends(current_a
     with tx() as db:
         db.execute("DELETE FROM sessions WHERE token_hash=?", (token_digest(token),))
         audit(db, admin["username"], "logout", "خروج مدیر", client_ip(request))
-    response.delete_cookie("ox_session", path="/", httponly=True, secure=cookie_secure(request), samesite="strict")
+    response.delete_cookie("ox_session", path="/", httponly=True, secure=_secure_cookie(request), samesite="strict")
     return {"ok": True}
 
 

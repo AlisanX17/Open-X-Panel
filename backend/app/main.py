@@ -13,7 +13,7 @@ from . import config
 from .common import integrity_message
 from .db import audit, migrate, now_iso, tx
 from . import worker
-from .routers import activity, admins, auth, customers, dashboard, orders, payments, plans, reports, settings, vpn
+from .routers import activity, admins, auth, backpack, customers, dashboard, orders, payments, plans, reports, settings, vpn
 from .security import csrf_guard, hash_password
 
 FIELD_FA = {
@@ -100,7 +100,7 @@ def version():
     return {"current": config.APP_VERSION, "update_mode": "manual", "note": "به‌روزرسانی پس از تهیه پشتیبان انجام شود."}
 
 
-for module in (auth, settings, vpn, plans, admins, activity, dashboard, customers, orders, payments, reports):
+for module in (auth, settings, vpn, backpack, plans, admins, activity, dashboard, customers, orders, payments, reports):
     app.include_router(module.router, prefix="/api")
 
 if config.FRONTEND_DIR:

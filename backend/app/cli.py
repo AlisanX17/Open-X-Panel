@@ -1,4 +1,4 @@
-"""Emergency admin tools:  docker compose exec openx-api python -m app.cli reset-password <username>"""
+"""Emergency admin tools:  openx-cli reset-password <username>"""
 import getpass
 import sys
 

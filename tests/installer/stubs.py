@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Fake system commands for running the installer in a temporary root."""
+import base64, json, os, socket, subprocess, sys, threading
+from pathlib import Path
+
+ROOT = Path(os.environ["OPENX_ROOT"])
+STATE = ROOT / "stub"
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+with open(STATE / "calls.log", "a") as log:
+    log.write(" ".join([name, *args]) + "\n")
+
+
+def load(key, default):
+    path = STATE / key
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def save(key, value):
+    (STATE / key).write_text(json.dumps(value))
+
+
+if name in os.environ.get("STUB_FAIL", "").split(",") or " ".join([name, *args]).startswith(os.environ.get("STUB_FAIL_CMD") or "\0"):
+    sys.exit(1)
+
+if name == "systemctl":
+    units = load("units", {})
+    words = [a for a in args if not a.startswith("-")]
+    verb, targets = words[0], words[1:]
+    if verb in ("is-active", "is-enabled"):
+        sys.exit(0 if units.get(targets[0], {}).get(verb[3:]) else 3)
+    for unit in targets:
+        entry = units.setdefault(unit, {})
+        if verb in ("start", "restart"): entry["active"] = True
+        if verb == "stop": entry["active"] = False
+        if verb == "enable": entry["enabled"] = True; entry["active"] = entry.get("active") or "--now" in args
+        if verb == "disable": entry["enabled"] = False; entry["active"] = entry.get("active", False) and "--now" not in args
+    save("units", units)
+elif name == "ufw":
+    rules = load("ufw", [])
+    words = [a for a in args if a != "--force"]
+    if words[0] == "status": print("Status: active")
+    elif words[:2] == ["show", "added"]: print("\n".join("ufw allow " + r for r in rules))
+    elif words[0] == "allow": save("ufw", rules + [" ".join(words[1:])])
+    elif words[:2] == ["delete", "allow"]: save("ufw", [r for r in rules if r != " ".join(words[2:])])
+elif name == "certbot":
+    live = ROOT / "etc/letsencrypt/live" / args[args.index("-d") + 1]
+    live.mkdir(parents=True)
+    (live / "fullchain.pem").write_text("cert"); (live / "privkey.pem").write_text("key")
+elif name == "getent":
+    if args[0] == "ahostsv4": print(os.environ["STUB_DNS"], "STREAM")
+    else: sys.exit(2)
+elif name == "curl":
+    if "-o" in args: Path(args[args.index("-o") + 1]).write_text("true\n")
+    else: print('{"status":"ok"}')
+elif name == "id":
+    print(10001)
+elif name == "sysctl":
+    if "-n" in args: print("reno cubic bbr")
+elif name == "openssl":
+    print("ab" * 32)
+elif name == "backpack":
+    if args[0] == "version":
+        print('{"version":"v2.0.0"}')
+    elif args[:2] == ["node", "exec"]:
+        request = json.loads(base64.b64decode(sys.stdin.read()))
+        save("node", load("node", []) + [request])
+        tunnel = (request.get("body") or {}).get("tunnel")
+        if tunnel:
+            (ROOT / "etc/backpack" / "openx.toml").write_text("reverse " + tunnel["role"])
+            (ROOT / "etc/systemd/system" / "backpack-openx.service").write_text("[Service]\n")
+            if tunnel["role"] == "server" and os.environ.get("STUB_FORWARD"):
+                # stand-in for BackPack: relay the probe mapping to the "exit" responder
+                local, target = tunnel["ports"].split(",")[-1].split("=")
+                subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent / "relay.py"),
+                                  local.rsplit(":", 1)[1], target.rsplit(":", 1)[1], str(STATE / "relay.pid")],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        print(base64.b64encode(json.dumps({"ok": True, "body": {}}).encode()).decode())

@@ -1,0 +1,16 @@
+[Unit]
+Description=Open X tunnel health responder
+After=network.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/openx/probe.env
+ExecStart=/usr/bin/python3 -B /opt/openx/current/installer/py/probe.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

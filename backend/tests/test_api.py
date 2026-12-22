@@ -42,6 +42,32 @@ def test_csrf_header_required(client):
     assert r.status_code == 403
 
 
+def test_login_cookie_roundtrip_over_http_and_https():
+    # Exercise the actual browser cookie path, not only the scheme helper.
+    from app import config
+    previous_cookie_setting = config.COOKIE_SECURE
+    config.COOKIE_SECURE = True
+    try:
+        with TestClient(app, base_url="https://testserver") as secure_client:
+            response = login(secure_client)
+            assert response.status_code == 200
+            cookie = response.headers.get("set-cookie", "").lower()
+            assert "ox_session=" in cookie and "; secure" in cookie and "httponly" in cookie
+            assert secure_client.get("/api/me").status_code == 200
+            logout = secure_client.post("/api/logout", headers=H)
+            assert logout.status_code == 200
+            assert "ox_session" in logout.headers.get("set-cookie", "").lower()
+            assert secure_client.get("/api/me").status_code == 401
+
+        with TestClient(app, base_url="http://testserver") as http_client:
+            response = login(http_client)
+            assert response.status_code == 200
+            cookie = response.headers.get("set-cookie", "").lower()
+            assert "ox_session=" in cookie and "; secure" not in cookie and "httponly" in cookie
+            assert http_client.get("/api/me").status_code == 200
+    finally:
+        config.COOKIE_SECURE = previous_cookie_setting
+
 def test_bad_login_and_audit(client):
     r = login(TestClient(app), pw="wrong-password-123")
     assert r.status_code == 401
@@ -309,7 +335,7 @@ def test_migration_from_old_v02_database():
     saved = (config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR)
     try:
         config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR = __import__("pathlib").Path(d), __import__("pathlib").Path(d) / "openx.db", __import__("pathlib").Path(d) / "backups"
-        assert dbmod.migrate() == ["001_baseline", "002_business_core", "003_vpn", "004_multi_server"]
+        assert dbmod.migrate() == ["001_baseline", "002_business_core", "003_vpn", "004_multi_server", "005_backpack_fleet", "006_backpack_pairs", "007_remote_vpn_nodes", "008_vpn_server_soft_delete"]
         assert dbmod.migrate() == []  # idempotent
         conn = sqlite3.connect(config.DB_PATH)
         assert conn.execute("SELECT detail FROM activity").fetchone()[0] == "old"
@@ -335,7 +361,7 @@ def test_upgrade_from_v1_database_keeps_business_tables():
     saved = (config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR)
     try:
         config.DATA_DIR, config.DB_PATH, config.BACKUP_DIR = d, d / "openx.db", d / "backups"
-        assert dbmod.migrate() == ["003_vpn", "004_multi_server"]
+        assert dbmod.migrate() == ["003_vpn", "004_multi_server", "005_backpack_fleet", "006_backpack_pairs", "007_remote_vpn_nodes", "008_vpn_server_soft_delete"]
         c2 = sqlite3.connect(config.DB_PATH)
         assert c2.execute("SELECT name FROM customers").fetchone()[0] == "قدیمی"
         assert c2.execute("SELECT COUNT(*) FROM vpn_users").fetchone()[0] == 0

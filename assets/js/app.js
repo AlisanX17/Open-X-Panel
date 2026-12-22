@@ -532,7 +532,8 @@ async function serversPage() {
         <div><small>کاربران</small><b>${num(x.users)}</b></div><div><small>آنلاین الان</small><b class="t-ok">${num(conns.filter(c => c.server_id === x.id).length)}</b></div>
         <div><small>Agent</small>${agentB}</div><div><small>رابط مدیریت</small>${mgmtB}</div></div>
       ${ag && ag.reachable === false && ag.error ? `<div class="note" style="margin:0">${esc(ag.error)}</div>` : ''}
-      <div class="hint" style="margin:0">${ag && ag.updated ? 'آخرین بررسی: ' + fmtDateTime(ag.updated) + ' · ' : ''}ایجاد: ${fmtDate(x.created_at)}</div></div>`;
+      <div class="hint" style="margin:0">${ag && ag.updated ? 'آخرین بررسی: ' + fmtDateTime(ag.updated) + ' · ' : ''}ایجاد: ${fmtDate(x.created_at)}</div>
+       ${x.remote_node_id ? `<div class="actions"><button class="btn danger small" data-act="serverRemove" data-id="${x.id}">حذف سرور خارج</button></div>` : ''}</div>`;
   };
   view.innerHTML = `<div class="page-head"><div><h2>سرورها و نودها</h2><p>وضعیت سرورهای OpenVPN، Agentها و اتصال‌های فعال؛ هر ۱۰ ثانیه به‌روز می‌شود</p></div></div>
     <div class="grid g3" style="margin-bottom:16px">
@@ -541,11 +542,152 @@ async function serversPage() {
       ${kpi('online', 'آنلاین الان', num(conns.length), 'مجموع همه‌ی سرورها', 'accent', 't-ok')}
     </div>
     ${items.length ? `<div class="srv-grid">${items.map(card).join('')}</div>` : `<div class="card">${emptyState('هنوز سروری ثبت نشده است.', 'servers')}</div>`}`;
-  S.actions = {};
+  S.actions = {
+    serverRemove: async id => {
+      const item = items.find(x => Number(x.id) === Number(id));
+      if (!(await confirmBox('سرور خارج «' + item.name + '» و سرویس اختصاصی Open-X آن حذف شود؟ ابتدا باید همه کاربران آن حذف شده باشند.', 'حذف سرور'))) return;
+      await api('/vpn/servers/' + id, {method:'DELETE'});
+      toast('سرور خارج حذف شد؛ سرویس‌های دیگر دست‌نخورده ماندند');
+      serversPage();
+    }
+  };
   clearInterval(S.timer);
   S.timer = setInterval(() => { if (location.hash.startsWith('#/servers') && !$('.modal-backdrop')) serversPage().catch(() => {}); }, 10000);
 }
 
+/* ---------- BackPack ---------- */
+async function backpackPage() {
+  const my = S.nav;
+  const data = await api('/backpack/nodes');
+  const pairData = await api('/backpack/pairs');
+  if (my !== S.nav) return;
+  const nodes = data.items || [];
+  const pairs = pairData.items || [];
+  const selected = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('node')) || (nodes[0]?.id || 0);
+  const node = nodes.find(n => n.id === selected);
+  let status = {}, tunnels = [];
+  if (node) {
+    const pair = await Promise.all([api('/backpack/nodes/' + node.id + '/status'), api('/backpack/nodes/' + node.id + '/tunnels')]);
+    if (my !== S.nav) return;
+    status = pair[0].node || {}; tunnels = pair[1].items || [];
+  }
+  const nodeCards = nodes.map(n => '<div class="card"><div class="card-head"><div><h3>' + esc(n.name) + '</h3><p dir="ltr">' + esc(n.ssh_username) + '@' + esc(n.host) + ':' + num(n.ssh_port) + '</p></div>' +
+    '<span class="badge ' + (n.host_fingerprint ? 'ok' : 'warn') + '">' + (n.host_fingerprint ? 'اثر انگشت ثبت شد' : 'نیازمند اعتماد') + '</span></div>' +
+    '<div class="hint">آخرین اتصال: ' + fmtDateTime(n.last_seen_at) + '</div><div class="actions" style="margin-top:12px">' +
+    '<a class="btn ' + (n.id === selected ? 'primary' : 'ghost') + '" href="#/backpack?node=' + n.id + '">مدیریت نود</a>' +
+    '<button class="btn ghost" type="button" data-act="check" data-id="' + n.id + '">بررسی اتصال</button>' +
+    '<button class="btn ghost" type="button" data-act="applyLink" data-id="' + n.id + '">اعمال لینک ایران</button>' +
+    '<button class="btn primary" type="button" data-act="vpnInstall" data-id="' + n.id + '">نصب OpenVPN</button>' +
+    '<button class="btn danger" type="button" data-act="remove" data-id="' + n.id + '">حذف</button></div></div>').join('');
+  const rows = tunnels.map(t => '<tr><td><b dir="ltr">' + esc(t.name) + '</b><small>' + esc(t.kind || '—') + '</small></td><td dir="ltr">' + esc(t.service || '—') + '</td><td>' + activeBadge(t.active) + '</td><td>' + activeBadge(t.enabled) + '</td><td>' + esc(t.role || '—') + '</td><td>' + esc(t.tunnelPort || '—') + '</td><td><div class="actions">' +
+    btnAct('tunnelEdit', t.name, 'ویرایش') + btnAct('start', t.name, 'شروع') + btnAct('stop', t.name, 'توقف', 'danger') + btnAct('restart', t.name, 'راه‌اندازی مجدد') + btnAct('logs', t.name, 'لاگ') + btnAct('linktest', t.name, 'تست مسیر') + '</div></td></tr>').join('');
+  const pairRows = pairs.map(p => '<div class="card"><div class="card-head"><div><b dir="ltr">' + esc(p.left_node + ' / ' + p.left_tunnel) + '</b><div class="hint">↔</div><b dir="ltr">' + esc(p.right_node + ' / ' + p.right_tunnel) + '</b></div><div class="actions">' +
+    '<button class="btn small" data-act="pairstart" data-id="' + p.id + '">شروع هر دو</button><button class="btn small danger" data-act="pairstop" data-id="' + p.id + '">توقف هر دو</button><button class="btn small" data-act="pairrestart" data-id="' + p.id + '">راه‌اندازی مجدد</button><button class="btn small ghost" data-act="pairlogs" data-id="' + p.id + '">لاگ‌ها</button><button class="btn small danger" data-act="unpair" data-id="' + p.id + '">لغو جفت</button></div></div></div>').join('');
+  view.innerHTML = '<div class="page-head"><div><h2>مدیریت ناوگان BackPack</h2><p>ثبت چند نود با اتصال مستقیم SSH؛ رمزها در دیتابیس به‌صورت رمزنگاری‌شده نگهداری می‌شوند.</p></div>' +
+    '<button class="btn primary" type="button" data-act="add">' + ic('plus') + 'افزودن نود</button></div>' +
+    '<div class="note" style="margin-bottom:16px"><b>نکته امنیتی:</b> برای اتصال، پنل به حساب SSH نود دسترسی دارد. دسترسی root فقط روی سرورهایی بدهید که به پنل اعتماد دارید. اثرانگشت کلید میزبان در اولین اتصال ثبت و در اتصال‌های بعدی کنترل می‌شود؛ پیش از اولین اتصال، هویت سرور را از مسیر مستقل بررسی کنید.</div>' +
+    (nodes.length ? '<div class="grid g2" style="margin-bottom:16px">' + nodeCards + '</div>' : '<div class="card" style="margin-bottom:16px">' + emptyState('هنوز نود BackPack ثبت نشده است.', 'servers') + '</div>') +
+    '<div class="card" style="margin-bottom:16px"><div class="card-head"><div><h3>جفت‌کردن تونل‌ها</h3><p>اتصال مدیریتی دو تونل موجود؛ تنظیمات و کانفیگ سرورها تغییر نمی‌کند.</p></div><button class="btn primary" data-act="pairadd" ' + (nodes.length < 2 ? 'disabled' : '') + '>جفت جدید</button></div>' +
+    (pairs.length ? '<div class="stack">' + pairRows + '</div>' : emptyState('هنوز تونلی جفت نشده است.', 'link')) + '</div>' +
+    (node ? '<div class="grid g3" style="margin-bottom:16px">' + kpi('servers', 'نام میزبان', esc(status.hostname || node.name), esc(status.distro || status.os || node.host)) +
+      kpi('activity', 'نسخه BackPack', esc(status.version || '—'), esc(status.arch || '')) +
+      kpi('online', 'وضعیت نود', 'متصل', 'CPU ' + num(status.cpuPercent) + '٪ · RAM ' + num(status.memPercent) + '٪', 'accent', 't-ok') + '</div>' +
+      '<div class="card"><div class="card-head"><div><h3>' + ic('servers') + 'تونل‌های ' + esc(node.name) + '</h3><p>' + num(tunnels.length) + ' تونل</p></div><div class="actions"><button class="btn primary" data-act="tunnelApply">ساخت / ویرایش تونل</button><button class="btn ghost" data-act="refresh">' + ic('activity') + 'بروزرسانی</button></div></div>' +
+      (tunnels.length ? '<div class="table-wrap"><table><thead><tr><th>نام</th><th>سرویس</th><th>اجرا</th><th>فعال‌سازی</th><th>نقش</th><th>پورت</th><th>عملیات</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyState('هیچ تونلی در این نود پیدا نشد.', 'servers')) + '</div>' :
+      '<div class="card">' + emptyState('برای مشاهده تونل‌ها یک نود را انتخاب کنید.', 'servers') + '</div>');
+  const reload = () => backpackPage().catch(e => toast(e.message, 'error'));
+  S.actions = {
+    add: () => formModal({ title: 'افزودن نود BackPack', submitLabel: 'اتصال و ثبت نود', note: 'اگر BackPack نصب نباشد، پنل نسخه رسمی v2.0.0 را از GitHub روی نود نصب می‌کند. رمز SSH به‌صورت رمزنگاری‌شده ذخیره می‌شود.',
+      fields: [{name:'name',label:'نام نود',required:true,attrs:'maxlength="64" dir="ltr"'},{name:'host',label:'IP یا دامنه',required:true,attrs:'maxlength="253" dir="ltr"'},{name:'ssh_port',label:'پورت SSH',type:'number',required:true},{name:'ssh_username',label:'نام کاربری SSH',required:true,attrs:'dir="ltr"'},{name:'password',label:'رمز SSH',type:'password',required:true,attrs:'autocomplete="new-password" dir="ltr"'},{name:'install_if_missing',type:'checkbox',label:'نصب خودکار BackPack',checkLabel:'در صورت نبودن، نسخه رسمی v2.0.0 نصب شود'}],
+      values:{ssh_port:22,ssh_username:'root',install_if_missing:true}, onSubmit:async(p,m)=>{p.ssh_port=Number(p.ssh_port);const result=await api('/backpack/nodes',{method:'POST',body:p});m.close();toast(result.installed?'نود متصل و BackPack نصب شد':'نود با موفقیت متصل شد');reload();}}),
+    check: async id => {await api('/backpack/nodes/'+id+'/check',{method:'POST'});toast('اتصال نود موفق بود');reload();},
+    applyLink: id => {
+      const n = nodes.find(x => Number(x.id) === Number(id));
+      formModal({title:'اعمال Setup Link روی ' + n.name,submitLabel:'اعمال لینک روی سرور خارج',wide:true,
+        note:'این کار لینک ساخته‌شده روی سرور ایران را از طریق SSH روی همین نود خارج اعمال می‌کند و ممکن است تونل هم‌نام را به‌روزرسانی کند. لینک شامل اطلاعات محرمانه اتصال است؛ فقط لینک مورد اعتماد خودت را وارد کن.',
+        fields:[{name:'setup_link',label:'Setup Link سرور ایران',type:'textarea',required:true,max:4096,hint:'لینک باید با backpack:// شروع شود.'}],
+        onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+id+'/setup-link',{method:'POST',body:p});m.close();toast('Setup Link روی نود اعمال شد');if(r.output)openModal('گزارش اعمال Setup Link','<pre dir="ltr" style="white-space:pre-wrap;max-height:55vh;overflow:auto">'+esc(r.output)+'</pre>',{wide:true});reload();}
+      });
+    },
+    vpnInstall: id => {
+      const n = nodes.find(x => Number(x.id) === Number(id));
+      formModal({title:'نصب سرور VPN روی ' + n.name,submitLabel:'نصب OpenVPN و اتصال Agent',note:'این عملیات روی نود خارج OpenVPN و Agent نصب می‌کند. اگر OpenVPN از قبل روی این سرور نصب باشد، برای جلوگیری از بازنویسی متوقف می‌شود. پورت در صورت اشغال به‌صورت خودکار تغییر می‌کند.',
+        fields:[
+          {name:'name',label:'نام سرور',required:true,attrs:'maxlength="64" dir="ltr"'},
+          {name:'port',label:'پورت پیشنهادی',type:'number',required:true,attrs:'min="1024" max="65535"'},
+          {name:'protocol',label:'پروتکل',type:'select',options:[['udp','UDP'],['tcp','TCP']]},
+          {name:'subnet',label:'زیرشبکه VPN',required:true,attrs:'dir="ltr"'}
+        ],
+        values:{name:n.name.slice(0,59) + '-vpn',port:1195,protocol:'udp',subnet:'10.9.0.0/24'},
+        onSubmit:async(p,m)=>{p.node_id=id;p.port=Number(p.port);const r=await api('/vpn/servers/remote',{method:'POST',body:p});m.close();toast('سرور VPN نصب شد؛ پورت ' + r.port + ' را در فایروال ارائه‌دهنده باز کنید');location.hash='#/servers';}
+      });
+    },
+    remove: async id => {const n=nodes.find(x=>x.id===id);if(await confirmBox('نود «'+n.name+'» از پنل حذف شود؟ تونل‌های روی سرور دست‌نخورده می‌مانند.')){await api('/backpack/nodes/'+id,{method:'DELETE'});toast('نود از پنل حذف شد');location.hash='#/backpack';}},
+    tunnelApply: () => formModal({title:'ساخت یا ویرایش تونل BackPack',submitLabel:'اعمال تنظیمات روی نود',wide:true,note:'این فرم تونل معکوس می‌سازد یا تنظیمات تونل هم‌نام را به‌روزرسانی می‌کند. برای جفت واقعی، سمت سرور و کلاینت را روی دو نود جداگانه با نام و توکن یکسان بسازید. پورت مقصد فقط در سمت سرور وارد می‌شود.',
+      fields:[
+        {name:'name',label:'نام تونل',required:true,attrs:'maxlength="40" dir="ltr"'},
+        {name:'role',label:'نقش این نود',type:'select',options:[['server','سرور (Iran)'],['client','کلاینت (Kharej)']]},
+        {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['tcpmux','TCP Mux'],['udp','UDP'],['kcp','KCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['wsmux','WebSocket Mux'],['wssmux','WebSocket TLS Mux'],['quic','QUIC'],['pck','PCK'],['xdi','XDi'],['stealth','Stealth']]},
+        {name:'tunnel_port',label:'پورت تونل',required:true,attrs:'dir="ltr" placeholder="مثلاً 443"'},
+        {name:'token',label:'توکن مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
+        {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr" placeholder="IP یا دامنه سرور ایران"'},
+        {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr" placeholder="مثلاً 80,443"'},
+        {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی'],['throughput','بیشترین گذردهی (KCP)']]}
+      ],
+      values:{role:'server',transport:'tcp',preset:'balance'},
+      onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
+    }),
+    tunnelEdit: async name => {
+      const current = await api('/backpack/nodes/' + node.id + '/tunnels/' + encodeURIComponent(name) + '/settings');
+      const values = {
+        name: current.name || name,
+        role: current.role || 'server',
+        transport: current.transport || 'tcp',
+        tunnel_port: current.tunnelPort || '',
+        server_addr: current.serverHost || '',
+        ports: Array.isArray(current.ports) ? current.ports.join(',') : '',
+        preset: current.preset || 'balance',
+        token: ''
+      };
+      formModal({title:'ویرایش تونل ' + name,submitLabel:'اعمال تغییرات',wide:true,
+        note:'BackPack توکن فعلی را در پاسخ تنظیمات نمایش نمی‌دهد. برای اعمال ویرایش، توکن فعلی همین تونل را وارد کنید؛ توکن جدید باعث قطع ارتباط دو سمت می‌شود مگر در سمت مقابل هم تغییر کند.',
+        fields:[
+          {name:'name',label:'نام تونل',required:true,attrs:'maxlength="40" dir="ltr"'},
+          {name:'role',label:'نقش این نود',type:'select',options:[['server','سرور (Iran)'],['client','کلاینت (Kharej)']]},
+          {name:'transport',label:'نوع انتقال',type:'select',options:[['tcp','TCP'],['tcpmux','TCP Mux'],['udp','UDP'],['kcp','KCP'],['ws','WebSocket'],['wss','WebSocket TLS'],['wsmux','WebSocket Mux'],['wssmux','WebSocket TLS Mux'],['quic','QUIC'],['pck','PCK'],['xdi','XDi'],['stealth','Stealth']]},
+          {name:'tunnel_port',label:'پورت تونل',required:true,attrs:'dir="ltr"'},
+          {name:'token',label:'توکن فعلی مشترک',required:true,attrs:'minlength="16" dir="ltr" autocomplete="off"'},
+          {name:'server_addr',label:'آدرس سرور (فقط سمت کلاینت)',attrs:'dir="ltr"'},
+          {name:'ports',label:'پورت‌های مقصد (فقط سمت سرور)',attrs:'dir="ltr"'},
+          {name:'preset',label:'پروفایل عملکرد',type:'select',options:[['balance','متعادل'],['turbo','توربو'],['aggressive','تهاجمی']]}
+        ],
+        values,
+        onSubmit:async(p,m)=>{const r=await api('/backpack/nodes/'+node.id+'/tunnels',{method:'POST',body:p});m.close();toast(r.result.created?'تونل ساخته شد':'تنظیمات تونل به‌روزرسانی شد');reload();}
+      });
+    },
+    pairadd: () => {
+      const opts = nodes.map(n => [String(n.id), n.name + ' — ' + n.host]);
+      formModal({title:'جفت‌کردن دو تونل موجود',submitLabel:'ثبت جفت',note:'این کار فقط ارتباط مدیریتی را ثبت می‌کند. ابتدا هر دو تونل باید جداگانه روی نودها ساخته شده باشند.',
+        fields:[{name:'left_node_id',label:'نود اول',type:'select',cast:'int',options:opts,required:true},{name:'left_tunnel',label:'نام تونل اول',required:true,attrs:'dir="ltr"'},{name:'right_node_id',label:'نود دوم',type:'select',cast:'int',options:opts,required:true},{name:'right_tunnel',label:'نام تونل دوم',required:true,attrs:'dir="ltr"'}],
+        values:{left_node_id:String(node?.id||nodes[0]?.id),right_node_id:String(nodes[1]?.id||nodes[0]?.id)},
+        onSubmit:async(p,m)=>{await api('/backpack/pairs',{method:'POST',body:p});m.close();toast('دو تونل جفت شدند');reload();}});
+    },
+    unpair: async id => {if(await confirmBox('فقط ارتباط مدیریتی این جفت حذف شود؟ تونل‌ها روی سرورها باقی می‌مانند.')){await api('/backpack/pairs/'+id,{method:'DELETE'});toast('جفت حذف شد');reload();}},
+    pairstart: async id => {const r=await api('/backpack/pairs/'+id+'/start',{method:'POST'});toast(r.ok?'هر دو تونل شروع شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
+    pairstop: async id => {if(!await confirmBox('هر دو سمت تونل متوقف شوند؟'))return;const r=await api('/backpack/pairs/'+id+'/stop',{method:'POST'});toast(r.ok?'هر دو تونل متوقف شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
+    pairrestart: async id => {const r=await api('/backpack/pairs/'+id+'/restart',{method:'POST'});toast(r.ok?'هر دو تونل راه‌اندازی شدند':'یکی از دو سمت ناموفق بود',r.ok?'success':'error');reload();},
+    pairlogs: async id => {
+      const [left,right] = await Promise.all([api('/backpack/pairs/'+id+'/logs?side=left'),api('/backpack/pairs/'+id+'/logs?side=right')]);
+      openModal('لاگ هر دو سمت تونل','<h4>سمت اول</h4><pre dir="ltr" style="white-space:pre-wrap;max-height:35vh;overflow:auto">'+esc(left.text||'بدون لاگ')+'</pre><h4>سمت دوم</h4><pre dir="ltr" style="white-space:pre-wrap;max-height:35vh;overflow:auto">'+esc(right.text||'بدون لاگ')+'</pre>',{wide:true});
+    },
+    logs: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/logs');openModal('لاگ '+name,'<pre dir="ltr" style="white-space:pre-wrap;max-height:65vh;overflow:auto">'+esc(r.text||'لاگی ثبت نشده است.')+'</pre>',{wide:true});},
+    linktest: async name => {const r=await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/linktest',{method:'POST'});openModal('نتیجه تست مسیر','<pre dir="ltr" style="white-space:pre-wrap">'+esc(JSON.stringify(r,null,2))+'</pre>');},
+    refresh: reload,
+    start: async name => {await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/start',{method:'POST'});toast('تونل شروع شد');reload();},
+    stop: async name => {if(!await confirmBox('تونل «'+name+'» متوقف شود؟'))return;await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/stop',{method:'POST'});toast('تونل متوقف شد');reload();},
+    restart: async name => {if(!await confirmBox('تونل «'+name+'» مجدداً راه‌اندازی شود؟'))return;await api('/backpack/nodes/'+node.id+'/tunnels/'+encodeURIComponent(name)+'/restart',{method:'POST'});toast('درخواست راه‌اندازی مجدد ارسال شد');reload();},
+  };
+}
 /* ---------- activity ---------- */
 async function activityPage() {
   const my = S.nav;
@@ -671,10 +813,10 @@ function applyBranding(s) {
   }
 }
 const PAGES = {
-  dashboard: ['داشبورد', dashboardPage], users: ['کاربران VPN', usersPage], online: ['آنلاین‌ها', onlinePage], servers: ['سرورها', serversPage], plans: ['پلن‌ها', plansPage],
+  dashboard: ['داشبورد', dashboardPage], users: ['کاربران VPN', usersPage], online: ['آنلاین‌ها', onlinePage], servers: ['سرورها', serversPage], backpack: ['BackPack', backpackPage, true], plans: ['پلن‌ها', plansPage],
   activity: ['گزارش فعالیت', activityPage], admins: ['مدیران', adminsPage, true], settings: ['تنظیمات', settingsPage],
 };
-const NAV = [['عملیات', ['dashboard', 'dashboard'], ['users', 'users'], ['online', 'online'], ['servers', 'servers'], ['plans', 'plans']], ['سیستم', ['activity', 'activity'], ['admins', 'admins'], ['settings', 'settings']]];
+const NAV = [['عملیات', ['dashboard', 'dashboard'], ['users', 'users'], ['online', 'online'], ['servers', 'servers'], ['backpack', 'servers'], ['plans', 'plans']], ['سیستم', ['activity', 'activity'], ['admins', 'admins'], ['settings', 'settings']]];
 function buildNav() {
   $('#nav').innerHTML = NAV.map(([group, ...items]) => `<div class="nav-label">${group}</div>` + items.filter(([k]) => !PAGES[k][2] || isAdmin()).map(([k, i]) => `<a class="nav-item" href="#/${k}" data-nav="${k}" title="${esc(PAGES[k][0])}"><span class="ni">${ic(i)}</span><span class="label">${PAGES[k][0]}</span><span class="nav-meta" data-meta="${k}"></span></a>`).join('')).join('');
 }

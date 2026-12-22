@@ -1,0 +1,38 @@
+name: Installer checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash syntax
+        run: for f in install.sh uninstall.sh installer/*.sh installer/lib/*.sh backend/remote/*.sh; do bash -n "$f"; done
+      - name: ShellCheck
+        run: shellcheck -S error install.sh uninstall.sh installer/*.sh installer/lib/*.sh
+      - name: Installer tests
+        run: python3 -m unittest discover -s tests/installer -v
+      - name: Backend dependencies and tests on the system Python
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r backend/requirements-dev.txt
+          cd backend && /tmp/venv/bin/python -m pytest -q
+      - name: Frontend syntax
+        run: node --check assets/js/app.js
+      - name: Unit files
+        run: |
+          sudo mkdir -p /etc/openx /opt/openx/current/venv/bin
+          sudo ln -sf /usr/bin/python3 /opt/openx/current/venv/bin/python
+          sudo ln -sf /usr/bin/true /usr/local/bin/backpack
+          for f in installer/systemd/*.service; do sed 's/@[A-Z_]*@/10001/g' "$f" | sudo tee "/tmp/$(basename "$f")" >/dev/null; done
+          sudo systemd-analyze verify /tmp/openx-*.service

@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#09090a">
   <meta name="robots" content="noindex,nofollow">
   <title>Open X Panel</title>
+  <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
+  <link rel="apple-touch-icon" href="assets/img/favicon.svg">
   <script>try{var t=localStorage.getItem('openx-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
@@ -28,7 +30,11 @@
         <button class="icon-btn" id="themeToggle" type="button" aria-label="تغییر تم روشن و تیره" title="تغییر تم"><span data-ic="moon"></span></button>
       </header>
       <section class="content" id="view" aria-live="polite"></section>
-      <footer><span id="footName">Open X Panel</span><span id="footVersion"></span></footer>
+      <footer>
+        <span id="footName">Open X Panel</span>
+        <span class="foot-credit">Made with Alisan · <a href="https://github.com/AlisanX17/Open-X-Panel" target="_blank" rel="noopener">GitHub</a></span>
+        <span id="footVersion"></span>
+      </footer>
     </main>
   </div>
 
@@ -45,6 +51,6 @@
   </div>
   <div class="toasts" id="toasts" aria-live="assertive"></div>
   <noscript><p style="padding:20px">برای استفاده از پنل، جاوااسکریپت باید فعال باشد.</p></noscript>
-  <script src="assets/js/app.js"></script>
+  <script src="assets/js/app.js?v=pasarguard1"></script>
 </body>
 </html>
