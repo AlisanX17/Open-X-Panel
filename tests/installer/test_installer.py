@@ -24,7 +24,7 @@ import tunnel  # noqa: E402
 
 RELAY, EXIT = "192.0.2.10", "198.51.100.20"
 STUBS = ("apt-get", "systemctl", "ufw", "certbot", "nginx", "getent", "curl", "id", "useradd", "groupadd", "fuser",
-         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl", "openvpn")
+         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl")
 
 
 def fake_release(folder, binary_text):
@@ -115,16 +115,24 @@ class Flows(unittest.TestCase):
                   "run/systemd/system", "usr/local/sbin"):
             (self.root / d).mkdir(parents=True)
         (self.root / "etc/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
-        easyrsa = self.root / "usr/share/easy-rsa/easyrsa"
-        easyrsa.parent.mkdir(parents=True)
-        easyrsa.write_text("#!/bin/sh\nmkdir -p pki/issued pki/private\nprintf cert > pki/crl.pem\n")
-        easyrsa.chmod(0o755)
         for name in STUBS:
             (self.root / "bin" / name).symlink_to(HERE / "stubs.py")
         os.chmod(HERE / "stubs.py", 0o755)
         (self.root / "stub/backpack").symlink_to(HERE / "stubs.py")
         self.backpack = f'#!/bin/sh\nexec "{self.root}/stub/backpack" "$@"\n'
         fake_release(self.root / "release", self.backpack)
+        self.openvpn_installer = self.root / "stub/openvpn-install.sh"
+        self.openvpn_installer.write_text('''#!/bin/bash
+set -eu
+dir="${OPENX_ROOT:-}/etc/openvpn/server"
+printf 'run\\n' >>"${OPENX_ROOT}/stub/openvpn-installer-runs"
+install -d -m 700 "$dir/easy-rsa"
+printf '#!/bin/sh\\nexit 0\\n' >"$dir/easy-rsa/easyrsa"
+chmod 700 "$dir/easy-rsa/easyrsa"
+printf 'port 1194\\nproto udp\\ndev tun\\nserver 10.8.0.0 255.255.255.0\\n' >"$dir/server.conf"
+systemctl enable --now openvpn-server@server.service
+''')
+        self.openvpn_installer.chmod(0o700)
         python = self.root / "python"
         python.write_text(f'''#!/bin/sh
 if [ "$1 $2" = "-m venv" ]; then mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit ${{STUB_PIP_RC:-0}}\\n' > "$3/bin/pip"; chmod +x "$3/bin/pip"; exit 0; fi
@@ -147,6 +155,7 @@ exec {sys.executable} "$@"
                    BACKPACK_ASSETS=str(self.root / "release"), OPENX_IF_INET6="/dev/null", OPENX_PYTHON=str(self.root / "python"), OPENX_NONINTERACTIVE="1", OPENX_SETTLE_SECONDS="0",
                    OPENX_RELAY_IP=RELAY, OPENX_EXIT_IP=EXIT, OPENX_DOMAIN="s.example.com",
                    OPENX_VERIFY_SECONDS="6", OPENX_HEALTH_TRIES="1")
+        env["OPENX_OPENVPN_INSTALLER"] = str(self.openvpn_installer)
         env.update(extra)
         return subprocess.run(["bash", str(REPO / script), *args], env=env, capture_output=True, text=True, timeout=120)
 
@@ -161,36 +170,6 @@ exec {sys.executable} "$@"
         opts = dict(STUB_DNS=RELAY, OPENX_TOKEN_FILE=str(path), STUB_FORWARD="1")
         opts.update(extra)
         return self.run_installer("install.sh", OPENX_ROLE="1", **opts)
-
-    def test_relay_installs_local_openvpn_and_agent(self):
-        token = self.both()
-        relay_result = self.relay(token)
-        self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
-        root = self.root
-        conf = (root / "etc/openvpn/server/server.conf").read_text()
-        self.assertIn("port 1194", conf)
-        self.assertIn("management 127.0.0.1 7505", conf)
-        openvpn_unit = (root / "etc/systemd/system/openx-local-openvpn.service").read_text()
-        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP", openvpn_unit)
-        self.assertTrue((root / "etc/systemd/system/openx-local-vpn-firewall.service").exists())
-        agent_unit = (root / "etc/systemd/system/openx-agent.service").read_text()
-        self.assertIn("OPENX_MGMT_PORT=7505", agent_unit)
-        token_path = root / "etc/openx-agent/token"
-        self.assertEqual(token_path.stat().st_mode & 0o777, 0o600)
-        db = sqlite3.connect(root / "var/lib/openx/panel/openx.db")
-        self.assertEqual(db.execute("SELECT port,protocol,subnet,management_port FROM vpn_servers WHERE id=1").fetchone(),
-                         (1194, "udp", "10.8.0.0/24", 7505))
-        db.close()
-
-    def test_relay_chooses_free_openvpn_port_when_default_is_busy(self):
-        token = self.both()
-        relay_result = self.relay(token, STUB_VPN_PORT1194_BUSY="1")
-        self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
-        self.assertIn("port 1195", (self.root / "etc/openvpn/server/server.conf").read_text())
-        self.assertIn("UDP/1194 is occupied; selected free OpenVPN port 1195/udp", relay_result.stderr)
-        db = sqlite3.connect(self.root / "var/lib/openx/panel/openx.db")
-        self.assertEqual(db.execute("SELECT port FROM vpn_servers WHERE id=1").fetchone()[0], 1195)
-        db.close()
 
     def units(self):
         return json.loads((self.root / "stub/units").read_text())
@@ -267,6 +246,16 @@ exec {sys.executable} "$@"
         self.assertEqual((self.root / "etc/openx/panel.env").stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.root / "etc/openx/keys/node-encryption.key").stat().st_mode & 0o777, 0o640)
         self.assertTrue(self.units()["openx-panel.service"]["active"])
+        self.assertTrue(self.units()["openvpn-server@server.service"]["active"])
+        self.assertEqual((self.root / "etc/openvpn/server/mgmt.pw").stat().st_mode & 0o777, 0o600)
+        openvpn_conf = (self.root / "etc/openvpn/server/server.conf").read_text()
+        self.assertIn("management 127.0.0.1 7505", openvpn_conf)
+        agent_unit = (self.root / "etc/systemd/system/openx-agent.service").read_text()
+        self.assertIn("OPENX_MGMT_PORT=7505", agent_unit)
+        db = sqlite3.connect(self.root / "var/lib/openx/panel/openx.db")
+        self.assertEqual(db.execute("SELECT port,protocol,subnet,management_port FROM vpn_servers WHERE id=1").fetchone(),
+                         (1194, "udp", "10.8.0.0/24", 7505))
+        db.close()
         self.assertIn(f"from {EXIT} to any port 3080 proto tcp", self.rules())
         self.assertIn("listen 2443 ssl", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
         self.assertIn("listen 80", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
@@ -281,6 +270,7 @@ exec {sys.executable} "$@"
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual((self.root / "etc/openx/panel.env").read_text(), env)
         self.assertEqual((self.root / "etc/openx/keys/node-encryption.key").read_bytes(), key)
+        self.assertEqual((self.root / "stub/openvpn-installer-runs").read_text().splitlines(), ["run"])
         removed = self.run_installer("uninstall.sh", OPENX_REMOVE="y")
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertEqual(self.rules(), [])

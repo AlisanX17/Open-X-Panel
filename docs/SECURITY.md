@@ -9,7 +9,10 @@
 - All SQL is parameterised. Search input is escaped for LIKE. CSV export neutralises spreadsheet formula injection.
 - Audit log records logins, failures, all create/update/delete operations, password changes and settings changes. Passwords, tokens and logo data are never logged.
 - سرویس پنل با کاربر غیر root (`openx`)، بدون capability و با `ProtectSystem=strict` در systemd اجرا می‌شود و فقط روی 127.0.0.1 گوش می‌دهد. دیتابیس در `/var/lib/openx/panel` است و پیش از هر migration در `backups/` پشتیبان گرفته می‌شود.
-- The non-root panel process does not run shell commands. The root agent is a separate service with a Unix socket and token; it manages OpenVPN certificates and client state, while the installer provisions only the documented OpenVPN and firewall settings.
+- The panel does not run shell commands or manage VPN/network services.
+- The relay installer runs the interactive `aminiyt1/openvpn-install` script from its upstream GitHub repository. It runs as root because OpenVPN setup changes packages, certificates, firewall rules and systemd. Review that upstream repository before installation and keep the relay host patched.
+- Open X adds a random OpenVPN management password with mode `0600` under `/etc/openvpn/server`; the management socket listens on `127.0.0.1`. The agent token is stored in root-owned mode `0600` files. These credentials are not passed as process arguments or written to installer logs.
+- The upstream installer is downloaded over HTTPS at install time. The current integration does not pin a commit or verify a published checksum, so the upstream repository and GitHub transport are part of the software supply chain trust.
 - Not included: MFA, distributed rate limiting. Put an additional access policy (e.g. Cloudflare Access) in front if the panel is public.
 
 
@@ -25,7 +28,5 @@
 - The pairing token contains the tunnel secret. Treat it as a password. Its 24h expiry is checked by the installer only; it cannot revoke a copied secret. To revoke, re-run the exit install with `OPENX_ROTATE_TOKEN=1` and then the relay install.
 - The checksum in the token detects copy errors; it is not a signature.
 - Secrets are passed through stdin or root-only files, never as process arguments.
-- A fresh relay install provisions its local OpenVPN primary server and local agent. The management listener binds only to `127.0.0.1`; its password file and the agent token are mode `0600`. When standard OpenVPN already exists, the installer preserves its config and refuses a management listener exposed beyond localhost.
-- The local VPN starts on UDP/1194 when available. If that port is occupied on a fresh install, the installer selects a free UDP port and prints it for the provider firewall. It does not stop unrelated processes.
 - TLS uses HTTP-01 and Certbot's webroot authenticator. Inbound TCP port 80 must reach the relay for issuance and automatic renewal; the installer opens it in UFW and enables Certbot's systemd timer. The panel HTTPS port remains configurable and is separate from the fixed validation port.
 - If another non-Nginx process owns port 80, the installer attempts to stop it with TERM and then KILL. A service manager may restart it; if the port remains occupied, installation stops and reports that the restarting service must be stopped before retrying. This can interrupt the service that owned port 80.

@@ -80,7 +80,7 @@ finish_message(){
   [[ "$HTTPS_PORT" == 443 ]] || suffix=":$HTTPS_PORT"
   if [[ -f "$LEGACY/docker-compose.yml" ]]; then warn "The old containers were not touched. After checking the data, remove them yourself."; fi
   say "Installed. Panel: https://$DOMAIN$suffix"
-  say "Local OpenVPN and agent are installed on ${LOCAL_VPN_PROTO:-udp}/${LOCAL_VPN_PORT:-1194}; open this port in the provider firewall."
+  say "OpenVPN server is ready on $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT; allow that port in the VPS and provider firewalls."
   if [[ "${GENERATED:-no}" == yes ]]; then printf '  Admin: %s\n  Password (shown once): %s\n' "$ADMIN_USER" "$ADMIN_PASS" >&2; fi
 }
 
@@ -94,7 +94,7 @@ run_install(){
   check_ports
   if [[ "$ROLE" == relay ]]; then
     ask_admin
-    packages+=(nginx certbot psmisc python3-venv openvpn easy-rsa)
+    packages+=(nginx certbot psmisc python3-venv)
   fi
 
   txn_begin

@@ -8,7 +8,7 @@ fw_setup(){
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then FW_ON=yes
   elif confirm ENABLE_FIREWALL "UFW is not active. Enable it? SSH stays open; other listening services get blocked"; then
     command -v ufw >/dev/null || apt_install ufw
-    ssh_ports="$(ss -H -lntp 2>/dev/null | awk '/"sshd?"/ {n=split($5,a,":"); print a[n]}' | sort -u || true)"
+    ssh_ports="$(ss -H -lntp 2>/dev/null | awk '/"sshd?"/ {n=split($4,a,":"); print a[n]}' | sort -u || true)"
     [[ -z "${SSH_CONNECTION:-}" ]] || ssh_ports="$ssh_ports ${SSH_CONNECTION##* }"
     # with socket activation ss shows systemd as the owner, so also ask sshd itself
     ssh_ports="$ssh_ports $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' || true)"

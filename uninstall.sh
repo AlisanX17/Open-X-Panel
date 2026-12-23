@@ -7,7 +7,7 @@ for lib in common txn firewall nginx; do source "$SRC/installer/lib/$lib.sh"; do
 [[ -f "$STATE_ENV" ]] || die "Open X is not installed here."
 confirm REMOVE "Remove Open X from this server (the tunnel will go down)?" || die "Cancelled."
 
-for unit in openx-panel openx-agent openx-local-openvpn openx-local-vpn-firewall openx-probe openx-tunnel; do
+for unit in openx-panel openx-agent openx-probe openx-tunnel; do
   systemctl disable --now "$unit.service" 2>/dev/null || true
   rm -f "$UNITS/$unit.service"
 done
@@ -20,7 +20,7 @@ if [[ "$mode" == reverse ]] && command -v backpack >/dev/null; then
     systemctl disable --now "$(basename "$unit")" || true; rm -f "$unit"
   done
 fi
-rm -f "$R/etc/backpack/openx.toml" "$R/etc/sysctl.d/99-openx-local-vpn.conf"
+rm -f "$R/etc/backpack/openx.toml"
 rm -f "$SITE_LINK" "$SITE" "$R/usr/local/sbin/openx-cli" "$R/etc/letsencrypt/renewal-hooks/deploy/openx-reload.sh" \
       "$R/etc/sysctl.d/99-openx-bbr.conf" "$R/etc/modules-load.d/openx-bbr.conf"
 if command -v nginx >/dev/null && nginx -t >/dev/null 2>&1; then systemctl reload nginx || true; fi

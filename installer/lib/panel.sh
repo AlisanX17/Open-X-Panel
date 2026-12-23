@@ -80,18 +80,16 @@ ENV
 
 install_agent(){
   local ovpn="$R/etc/openvpn/server" token="$R/etc/openx-agent/token"
-  setup_local_vpn
-  txn_backup "$R/var/lib/openx-agent"
+  install_openvpn_from_repo
+  configure_openx_management
+  read_openvpn_settings
   install -d -m 700 "$R/etc/openx-agent"
   install -d -m 755 "$R/var/lib/openx-agent" "$R/var/lib/openx-agent/run" "$R/var/lib/openx-agent/instances" "$R/etc/openx-agent/instances"
   [[ -s "$token" ]] || openssl rand -hex 32 | write_file "$token" 600
-  chmod 600 "$token"
   write_file "$R/opt/openx-agent/openx-agent.py" 755 <"$SRC/backend/remote/openx-agent.py"
   write_file "$R/opt/openx-agent/multi_server.py" 644 <"$SRC/agent/multi_server.py"
-  sed -e "s/@PANEL_UID@/$PANEL_UID/" -e "s/@PUBLIC_IP@/$SELF_IP/" \
-      -e "s|@MGMT_PORT@|$LOCAL_MGMT_PORT|" -e "s|@MGMT_PW@|$LOCAL_MGMT_PW|" \
-      -e "s|@PRIMARY_SUBNET@|$LOCAL_VPN_SUBNET|" \
-      "$SRC/installer/systemd/openx-agent.service" | write_file "$UNITS/openx-agent.service" 644
+  sed -e "s/@PANEL_UID@/$PANEL_UID/" -e "s/@PUBLIC_IP@/$SELF_IP/" -e "s/@MGMT_PORT@/$LOCAL_MGMT_PORT/" \
+    "$SRC/installer/systemd/openx-agent.service" | write_file "$UNITS/openx-agent.service" 644
   { grep -v '^AGENT_TOKEN=' "$PANEL_ENV"; printf 'AGENT_TOKEN=%s\n' "$(cat "$token")"; } | write_file "$PANEL_ENV" 600
   unit_start openx-agent.service
 }
@@ -123,14 +121,21 @@ install_panel(){
     "$APP" "$DATA" "$APP" | write_file "$R/usr/local/sbin/openx-cli" 755
   activate_code
   PYTHONPATH="$RELEASE/backend" DATA_DIR="$DATA" "$PYTHON" -c 'from app.db import migrate; migrate()' \
-    || die "The panel database migration failed; see the installer output and restore the database backup if needed."
+    || die "Could not prepare the panel database before starting the service."
   unit_start openx-panel.service
   for ((i=0; i<${OPENX_HEALTH_TRIES:-40}; i++)); do
     if curl -fsS -H "Host: $DOMAIN" "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null | grep -q '"status":"ok"'; then ok=yes; break; fi
     sleep 2
   done
   [[ "$ok" == yes ]] || die "The panel did not become healthy; see: journalctl -u openx-panel -n 50"
-  "$PYTHON" -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=c.execute("UPDATE vpn_servers SET port=?,protocol=?,subnet=?,management_port=? WHERE id=1", sys.argv[2:]).rowcount; c.commit(); c.close(); sys.exit(0 if r==1 else 1)' \
-    "$DATA/openx.db" "$LOCAL_VPN_PORT" "$LOCAL_VPN_PROTO" "$LOCAL_VPN_SUBNET" "$LOCAL_MGMT_PORT" \
-    || die "Could not synchronize the primary VPN server settings into the panel database."
+  "$PYTHON" - "$DATA/openx.db" "$LOCAL_VPN_PORT" "$LOCAL_VPN_PROTO" "$LOCAL_VPN_SUBNET" "$LOCAL_MGMT_PORT" \
+    <<'PY' || die "Could not save the installed OpenVPN settings in the panel database."
+import sqlite3,sys
+db=sqlite3.connect(sys.argv[1])
+try:
+    changed=db.execute("UPDATE vpn_servers SET port=?,protocol=?,subnet=?,management_port=? WHERE id=1",sys.argv[2:]).rowcount
+    if changed != 1: raise RuntimeError("primary VPN server row is missing")
+    db.commit()
+finally: db.close()
+PY
 }

@@ -52,9 +52,7 @@ elif name == "certbot":
     renewal.write_text("authenticator = webroot\n")
 elif name == "ss":
     if "sport = :80" in args and os.environ.get("STUB_PORT80_BUSY") and not (STATE / "port80-released").exists():
-        print('tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("apache2",pid=4321,fd=4))')
-    elif "-lntu" in args and os.environ.get("STUB_VPN_PORT1194_BUSY"):
-        print('udp UNCONN 0 0 0.0.0.0:1194 0.0.0.0:*')
+        print('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("apache2",pid=4321,fd=4))')
 elif name == "fuser":
     if "80/tcp" in args and "-k" in args: (STATE / "port80-released").touch()
 elif name == "getent":
@@ -69,15 +67,9 @@ elif name == "curl":
 elif name == "id":
     print(10001)
 elif name == "sysctl":
-    if args == ["-n", "net.ipv4.ip_forward"]: print("0")
-    elif "-n" in args: print("reno cubic bbr")
-elif name == "ip":
-    if args[:4] == ["-4", "-o", "addr", "show"]: print("2: eth0 inet 192.0.2.10/24 scope global eth0")
-    elif args[:3] == ["-4", "route", "show"]: print("default via 192.0.2.1 dev eth0")
+    if "-n" in args: print("reno cubic bbr")
 elif name == "openssl":
     print("ab" * 32)
-elif name == "openvpn":
-    if args[:2] == ["--genkey", "secret"]: Path(args[-1]).write_text("test-key\n")
 elif name == "backpack":
     if args[0] == "version":
         print('{"version":"v2.0.0"}')

@@ -14,7 +14,6 @@ EASYRSA_SOURCE = Path("/etc/openvpn/server/easy-rsa")
 INSTANCE_ROOT = Path("/etc/openvpn/instances")
 AGENT_ROOT = Path("/etc/openx-agent/instances")
 STATE_ROOT = Path("/var/lib/openx-agent/instances")
-PRIMARY_SUBNET = ipaddress.ip_network(os.environ.get("OPENX_PRIMARY_SUBNET", "10.8.0.0/24"), strict=True)
 PUBLIC_IP = os.environ.get("OPENX_PUBLIC_IP", "141.11.0.48")
 AGENT_SCRIPT = "/opt/openx-agent/openx-agent.py"
 PANEL_UID = int(os.environ.get("OPENX_SOCKET_UID", "10001"))  # user that runs the panel
@@ -67,7 +66,7 @@ def create_server(server_id, name, port, protocol, subnet):
         raise ValueError("Protocol must be udp or tcp")
     if network.version != 4 or network.prefixlen > 28 or network.prefixlen < 16:
         raise ValueError("Invalid IPv4 subnet")
-    if network.overlaps(PRIMARY_SUBNET):
+    if network.overlaps(ipaddress.ip_network("10.8.0.0/24")):
         raise ValueError("Subnet overlaps the primary server")
 
     slug = f"ox{server_id}"
