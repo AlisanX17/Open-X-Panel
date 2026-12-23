@@ -115,7 +115,7 @@ Type=simple
 ExecStart=/usr/sbin/openvpn --config $conf
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=true
 [Install]

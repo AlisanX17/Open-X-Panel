@@ -171,7 +171,7 @@ exec {sys.executable} "$@"
         self.assertIn("port 1194", conf)
         self.assertIn("management 127.0.0.1 7505", conf)
         openvpn_unit = (root / "etc/systemd/system/openx-local-openvpn.service").read_text()
-        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID", openvpn_unit)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP", openvpn_unit)
         self.assertTrue((root / "etc/systemd/system/openx-local-vpn-firewall.service").exists())
         agent_unit = (root / "etc/systemd/system/openx-agent.service").read_text()
         self.assertIn("OPENX_MGMT_PORT=7505", agent_unit)

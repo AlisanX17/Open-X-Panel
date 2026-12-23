@@ -57,5 +57,9 @@ unit_start(){
   systemctl enable "$unit" >/dev/null
   systemctl restart "$unit"
   sleep "${OPENX_SETTLE_SECONDS:-2}"
-  systemctl is-active --quiet "$unit" || die "$unit did not start; see: journalctl -u $unit -n 50"
+  if ! systemctl is-active --quiet "$unit"; then
+    warn "$unit did not start. Recent service log:"
+    journalctl -u "$unit" -n 40 --no-pager >&2 || true
+    die "$unit did not start; see: journalctl -u $unit -n 50"
+  fi
 }
