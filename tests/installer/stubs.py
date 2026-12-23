@@ -45,7 +45,7 @@ elif name == "ufw":
 elif name == "certbot":
     domain = args[args.index("-d") + 1]
     live = ROOT / "etc/letsencrypt/live" / domain
-    live.mkdir(parents=True)
+    live.mkdir(parents=True, exist_ok=True)
     (live / "fullchain.pem").write_text("cert"); (live / "privkey.pem").write_text("key")
     renewal = ROOT / "etc/letsencrypt/renewal" / f"{domain}.conf"
     renewal.parent.mkdir(parents=True, exist_ok=True)

@@ -162,7 +162,8 @@ exec {sys.executable} "$@"
         return json.loads((self.root / "stub/units").read_text())
 
     def rules(self):
-        return json.loads((self.root / "stub/ufw").read_text())
+        path = self.root / "stub/ufw"
+        return json.loads(path.read_text()) if path.exists() else []
 
     def test_outside_install_reinstall_and_token(self):
         first = self.exit()
@@ -183,7 +184,7 @@ exec {sys.executable} "$@"
         self.assertEqual(pairing.decode(printed.stdout.strip())["secret"], s["secret"])
 
     def test_failed_first_install_is_rolled_back(self):
-        result = self.exit(STUB_FAIL="systemctl")
+        result = self.exit(STUB_FAIL_CMD="systemctl enable openx-probe.service")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Rollback finished", result.stderr)
         self.assertNotIn("rollback step failed", result.stderr)
@@ -195,11 +196,12 @@ exec {sys.executable} "$@"
         self.assertFalse(self.units()["openx-probe.service"]["active"])
 
     def test_failed_reinstall_restores_previous_version(self):
-        self.assertEqual(self.exit().returncode, 0)
+        token = self.both()
+        self.assertEqual(self.relay(token).returncode, 0)
         files = ["etc/openx/tunnel.json", "etc/nginx/sites-available/openx.conf", "etc/openx/firewall.rules"]
         before = {f: (self.root / f).read_text() for f in files}
         release, rules = os.readlink(self.root / "opt/openx/current"), sorted(self.rules())
-        result = self.exit(OPENX_PORTS="7000", OPENX_TUNNEL_PORT="4000", STUB_FAIL_CMD="systemctl reload nginx")
+        result = self.relay(token, STUB_FAIL_CMD="systemctl enable --now certbot.timer")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual({f: (self.root / f).read_text() for f in files}, before)
         self.assertEqual(os.readlink(self.root / "opt/openx/current"), release)
@@ -384,7 +386,7 @@ exec {sys.executable} "$@"
         self.assertNotIn("Removing the previous", again.stderr)
 
     def test_previous_backpack_survives_a_failed_install(self):
-        for extra in (dict(BACKPACK_ASSETS="/nonexistent"), dict(STUB_FAIL="certbot")):
+        for extra in (dict(BACKPACK_ASSETS="/nonexistent"), dict(STUB_FAIL_CMD="systemctl enable openx-probe.service")):
             with self.subTest(extra=extra):
                 files = self.previous_backpack()
                 result = self.exit(**extra)
