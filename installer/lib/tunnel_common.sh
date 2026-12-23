@@ -61,7 +61,7 @@ fw_tunnel_port(){ # fw_tunnel_port PEER_IP
 }
 
 save_state(){
-  state_set HTTPS_PORT "$HTTPS_PORT"
+  [[ "$1" != relay ]] || state_set HTTPS_PORT "$HTTPS_PORT"
   state_set ROLE "$1"; state_set RELAY_IP "$RELAY_IP"; state_set EXIT_IP "$EXIT_IP"
   state_set TUNNEL_PORT "$TUNNEL_PORT"; state_set PORTS "$PORTS"
 }
