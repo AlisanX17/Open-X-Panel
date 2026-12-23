@@ -28,7 +28,7 @@ ask_https_port(){ # 443, unless the forwarded services need it
 
 require_free_web_port(){ # a reload does not report a failed bind, so check first
   local p
-  for p in 80 "$HTTPS_PORT"; do
+  for p in "$HTTPS_PORT"; do
     if ss -H -lntp "sport = :$p" 2>/dev/null | grep -v '"nginx"' | grep -q .; then die "Port $p is used by another program."; fi
   done
 }

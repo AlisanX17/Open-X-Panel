@@ -25,3 +25,6 @@
 - The pairing token contains the tunnel secret. Treat it as a password. Its 24h expiry is checked by the installer only; it cannot revoke a copied secret. To revoke, re-run the exit install with `OPENX_ROTATE_TOKEN=1` and then the relay install.
 - The checksum in the token detects copy errors; it is not a signature.
 - Secrets are passed through stdin or root-only files, never as process arguments.
+- TLS uses DNS-01. The Cloudflare API token is requested without echo and stored only in `/etc/letsencrypt/openx-cloudflare.ini` with mode `0600`; Certbot receives only that file path in its process arguments. Create a token scoped to DNS edit on the panel's zone. Never use a global API key. The token is not written to installer logs, terminal output, or saved installer state.
+- Manual DNS-01 does not support unattended renewal. Its renewal timer is disabled and the root-only `/usr/local/sbin/openx-manual-cert-renew` command must be run near expiry; an operator publishes each TXT value and confirms it in Certbot.
+- DNS-01 needs no inbound TCP port 80. The panel HTTPS listening port is independent and remains configurable and required for users to reach the panel.

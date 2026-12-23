@@ -43,9 +43,14 @@ elif name == "ufw":
     elif words[0] == "allow": save("ufw", rules + [" ".join(words[1:])])
     elif words[:2] == ["delete", "allow"]: save("ufw", [r for r in rules if r != " ".join(words[2:])])
 elif name == "certbot":
-    live = ROOT / "etc/letsencrypt/live" / args[args.index("-d") + 1]
+    domain = args[args.index("-d") + 1]
+    live = ROOT / "etc/letsencrypt/live" / domain
     live.mkdir(parents=True)
     (live / "fullchain.pem").write_text("cert"); (live / "privkey.pem").write_text("key")
+    renewal = ROOT / "etc/letsencrypt/renewal" / f"{domain}.conf"
+    renewal.parent.mkdir(parents=True, exist_ok=True)
+    authenticator = "dns-cloudflare" if "--dns-cloudflare-credentials" in args else "manual"
+    renewal.write_text(f"authenticator = {authenticator}\n")
 elif name == "getent":
     if args[0] == "ahostsv4": print(os.environ["STUB_DNS"], "STREAM")
     else: sys.exit(2)

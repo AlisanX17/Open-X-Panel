@@ -10,6 +10,21 @@ ask_domain(){
   ask EMAIL "Let's Encrypt email (optional)" ""
 }
 
+ask_dns_provider(){
+  local default
+  default="$(state_get DNS_PROVIDER)"; [[ -n "$default" ]] || default=cloudflare
+  say "DNS-01 publishes a TXT record at the DNS provider. It does not use inbound TCP port 80. The panel HTTPS port remains separately required."
+  ask DNS_PROVIDER "DNS provider (cloudflare API or manual TXT)" "$default"
+  case "$DNS_PROVIDER" in
+    cloudflare)
+      ask CF_API_TOKEN "Cloudflare API token (Zone:DNS:Edit for this zone only; hidden)" "" secret
+      [[ -n "$CF_API_TOKEN" ]] || die "A Cloudflare API token is required."
+      ;;
+    manual) CF_API_TOKEN="" ;;
+    *) die "Choose cloudflare or manual." ;;
+  esac
+}
+
 check_dns(){
   local found found6
   found="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
@@ -18,21 +33,6 @@ check_dns(){
   found6="$(getent ahostsv6 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
   [[ -z "$found6" ]] || warn "$DOMAIN also has IPv6 answers: $found6 (remove stale AAAA records unless IPv6 reaches this server)."
   confirm IGNORE_DNS "Continue anyway?" || die "Fix the DNS A record and run again."
-}
-
-check_acme_http(){ # verify the temporary HTTP-01 path is served locally before asking the CA
-  local token="openx-acme-check-$$" body="$ACME_ROOT/.well-known/acme-challenge/openx-acme-check-$$"
-  install -d -m 755 "$(dirname "$body")"
-  printf '%s' "$token" >"$body"
-  local response=""
-  response="$(curl --noproxy '*' -sS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>&1 || true)"
-  if [[ "$response" != "$token" ]]; then
-    rm -f "$body"
-    warn "Local ACME probe response was: ${response:0:240}"
-    die "Nginx did not return the ACME probe from its webroot on 127.0.0.1:80. Check the enabled Open X site, port 80 listener and webroot permissions."
-  fi
-  rm -f "$body"
-  say "Local ACME HTTP check passed. Let’s Encrypt still needs inbound TCP port 80 to reach this relay."
 }
 
 nginx_apply(){ nginx -t >/dev/null 2>&1 || { nginx -t >&2 || true; die "Nginx rejected the configuration."; }; systemctl reload nginx; }
@@ -51,19 +51,9 @@ listen_on(){ # IPv4, plus IPv6 when the host has it: Let's Encrypt prefers an AA
 }
 
 render_site(){ # render_site static|panel http|https
-  local kind="$1" tls="$2" https_port="${HTTPS_PORT:-443}" suffix=""
-  [[ "$https_port" == 443 ]] || suffix=":$https_port"
+  local kind="$1" https_port="${HTTPS_PORT:-443}"
   cat <<NGINX
 # Managed by Open X Panel installer
-server {
-$(listen_on 80)
-    server_name $DOMAIN;
-    location ^~ /.well-known/acme-challenge/ { root $ACME_ROOT; }
-NGINX
-  if [[ "$tls" == http ]]; then printf '    location / { return 404; }\n}\n'; return; fi
-  cat <<NGINX
-    location / { return 301 https://\$host$suffix\$request_uri; }
-}
 server {
 $(listen_on "$https_port ssl http2")
     server_name $DOMAIN;
@@ -104,25 +94,51 @@ NGINX
 }
 
 configure_site(){ # configure_site static|panel
-  local kind="$1" cert="$R/etc/letsencrypt/live/$DOMAIN/fullchain.pem"
+  local kind="$1" cert="$R/etc/letsencrypt/live/$DOMAIN/fullchain.pem" cred="$R/etc/letsencrypt/openx-cloudflare.ini"
+  local renewal="$R/etc/letsencrypt/renewal/$DOMAIN.conf" authenticator="" issue=no
   if domain_taken; then die "$DOMAIN is already served by another Nginx site."; fi
   txn_post nginx_restore
   txn_backup "$SITE"; txn_backup "$SITE_LINK"
   if [[ -L "$OLD_LINK" ]]; then txn_backup "$OLD_LINK"; rm -f "$OLD_LINK"; fi
+  if [[ -L "$R/etc/nginx/sites-enabled/default" ]]; then
+    txn_backup "$R/etc/nginx/sites-enabled/default"; rm -f "$R/etc/nginx/sites-enabled/default"
+  fi
   install -d -m 755 "$ACME_ROOT"; install -d "$(dirname "$SITE_LINK")" "$(dirname "$SITE")"
   systemctl enable --now nginx >/dev/null
   ln -sfn "$SITE" "$SITE_LINK"
-  if [[ ! -s "$cert" ]]; then
-    render_site "$kind" http | write_file "$SITE" 644
-    nginx_apply
-    check_acme_http
+  if [[ -f "$renewal" ]]; then authenticator="$(sed -n 's/^authenticator = //p' "$renewal" | head -n1)"; fi
+  [[ -s "$cert" && "$authenticator" == "dns-cloudflare" && "$DNS_PROVIDER" == cloudflare ]] || \
+    [[ -s "$cert" && "$authenticator" == "manual" && "$DNS_PROVIDER" == manual ]] || issue=yes
+  if [[ "$DNS_PROVIDER" == cloudflare ]]; then
+    printf 'dns_cloudflare_api_token = %s\n' "$CF_API_TOKEN" | write_file "$cred" 600
+    unset CF_API_TOKEN
+    chmod 600 "$cred"
+  fi
+  if [[ "$issue" == yes ]]; then
     say "Requesting the SSL certificate for $DOMAIN"
-    local -a args=(certonly --webroot -w "$ACME_ROOT" -d "$DOMAIN" --non-interactive --agree-tos --keep-until-expiring)
+    local -a args=(certonly --agree-tos --preferred-challenges dns -d "$DOMAIN")
+    [[ ! -s "$cert" ]] || args+=(--force-renewal)
     if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); else args+=(--register-unsafely-without-email); fi
-    certbot "${args[@]}" || die "Certificate request failed. Read the Type/Detail above: connection reset/refused means inbound TCP port 80 is blocked, intercepted or forwarded elsewhere; timeout means routing/firewall; 404 means the challenge webroot is not served. Check provider firewall/NAT and remove incorrect AAAA records."
+    if [[ "$DNS_PROVIDER" == cloudflare ]]; then
+      args+=(--non-interactive)
+      args+=(--authenticator dns-cloudflare --dns-cloudflare-credentials "$cred" --dns-cloudflare-propagation-seconds 60)
+      certbot "${args[@]}" || die "DNS-01 failed. Check the narrowly scoped API token, zone access, DNS delegation and propagation."
+    else
+      say "Certbot will display a _acme-challenge TXT name and value. Add it at your DNS provider, wait for propagation, then press Enter in Certbot."
+      args+=(--manual --preferred-challenges dns --manual-public-ip-logging-ok)
+      certbot "${args[@]}" || die "Manual DNS-01 failed. Check the TXT name/value and DNS propagation, then retry."
+    fi
+  fi
+  if [[ "$DNS_PROVIDER" == cloudflare ]]; then
+    systemctl enable --now certbot.timer >/dev/null 2>&1 || die "Could not enable Certbot's automatic renewal timer."
+    txn_backup "$R/usr/local/sbin/openx-manual-cert-renew"; rm -f "$R/usr/local/sbin/openx-manual-cert-renew"
+  else
+    systemctl disable --now certbot.timer >/dev/null 2>&1 || true
+    printf '#!/bin/sh\nset -eu\nexec certbot certonly --manual --preferred-challenges dns --manual-public-ip-logging-ok --keep-until-expiring -d %q\n' "$DOMAIN" | write_file "$R/usr/local/sbin/openx-manual-cert-renew" 700
   fi
   printf '#!/bin/sh\nsystemctl reload nginx\n' | write_file "$R/etc/letsencrypt/renewal-hooks/deploy/openx-reload.sh" 755
   render_site "$kind" https | write_file "$SITE" 644
   nginx_apply
   state_set DOMAIN "$DOMAIN"
+  state_set DNS_PROVIDER "$DNS_PROVIDER"
 }
