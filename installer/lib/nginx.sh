@@ -22,13 +22,18 @@ check_dns(){
 }
 
 check_acme_http(){
-  local token="openx-acme-check-$$" body="$ACME_ROOT/.well-known/acme-challenge/openx-acme-check-$$" response=""
+  local token="openx-acme-check-$$" body="$ACME_ROOT/.well-known/acme-challenge/openx-acme-check-$$" response="" listeners="" attempt
   install -d -m 755 "$(dirname "$body")"
   printf '%s' "$token" >"$body"
-  response="$(curl --noproxy '*' -sS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>&1 || true)"
+  for attempt in {1..5}; do
+    response="$(curl --noproxy '*' -sS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>&1 || true)"
+    [[ "$response" != "$token" ]] || { rm -f "$body"; say "Local HTTP-01 webroot check passed; the certificate authority must reach this server on TCP port 80."; return 0; }
+    sleep 0.2
+  done
   rm -f "$body"
-  [[ "$response" == "$token" ]] || die "Nginx did not serve its local ACME webroot on port 80. Check the site config and listener."
-  say "Local HTTP-01 webroot check passed; the certificate authority must reach this server on TCP port 80."
+  listeners="$(ss -H -lntp 'sport = :80' 2>/dev/null || true)"
+  warn "The local ACME probe did not return its test file (${response:0:160}). Port 80 listeners: ${listeners:-none}."
+  warn "Continuing to Certbot; the certificate authority's external HTTP-01 check is authoritative."
 }
 
 nginx_apply(){ nginx -t >/dev/null 2>&1 || { nginx -t >&2 || true; die "Nginx rejected the configuration."; }; systemctl reload nginx; }

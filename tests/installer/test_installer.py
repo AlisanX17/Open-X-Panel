@@ -297,6 +297,13 @@ exec {sys.executable} "$@"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("fuser -k -TERM 80/tcp", (self.root / "stub/calls.log").read_text())
 
+    def test_external_certbot_validation_runs_when_local_probe_fails(self):
+        token = self.both()
+        result = self.relay(token, STUB_ACME_PROBE_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Continuing to Certbot", result.stderr)
+        self.assertIn("--webroot", (self.root / "stub/calls.log").read_text())
+
     def test_imports_previous_docker_installation(self):
         token = self.both()
         app = self.root / "opt/open-x-panel"
