@@ -171,10 +171,7 @@ exec {sys.executable} "$@"
         self.assertEqual((s["mode"], s["transport"]), ("reverse", "tcp"))
         self.assertNotIn(s["secret"], first.stderr + (self.root / "stub/calls.log").read_text())
         self.assertEqual((self.root / "etc/openx/tunnel.json").stat().st_mode & 0o777, 0o600)
-        self.assertIn("listen 2443 ssl", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
-        site = (self.root / "etc/nginx/sites-available/openx.conf").read_text()
-        self.assertIn("listen [::]:80;", site)
-        self.assertIn("listen [::]:2443 ssl http2;", site)
+        self.assertFalse((self.root / "etc/nginx/sites-available/openx.conf").exists())
         again = self.exit()
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(pairing.decode(again.stdout.strip())["secret"], s["secret"])
@@ -186,7 +183,7 @@ exec {sys.executable} "$@"
         self.assertEqual(pairing.decode(printed.stdout.strip())["secret"], s["secret"])
 
     def test_failed_first_install_is_rolled_back(self):
-        result = self.exit(STUB_FAIL="certbot")
+        result = self.exit(STUB_FAIL="systemctl")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Rollback finished", result.stderr)
         self.assertNotIn("rollback step failed", result.stderr)
