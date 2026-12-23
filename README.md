@@ -1,27 +1,75 @@
-# Open X Panel V2
+# Open X Panel 2.0.1
 
-پنل فارسی مدیریت مشتریان، سرویس‌ها، سفارش‌ها، پرداخت‌ها و سرورهای VPN.
+پنل فارسی مدیریت کاربران، سرویس‌ها، سفارش‌ها، پرداخت‌ها و سرورهای VPN. نصب به‌صورت native روی Ubuntu انجام می‌شود و به Docker نیاز ندارد.
 
-## نصب Native روی Ubuntu 22.04 / 24.04
+## پیش‌نیازها
 
-بدون Docker: Backend، Agent و BackPack با systemd و Frontend با Nginx.
+- Ubuntu Server 22.04 یا 24.04 روی هر دو VPS
+- دسترسی root یا اجرای دستور نصب با `sudo`
+- دو IPv4 عمومی جداگانه: یک سرور **relay** برای پنل و اتصال کاربران، و یک سرور **exit** برای خروجی تونل
+- دسترسی SSH از relay به exit برای مدیریت node از داخل پنل
+- دامنه‌ای که رکورد A آن به IP سرور relay اشاره کند
+
+## نصب
+
+### 1. نصب سرور exit
+
+روی سرور exit اجرا کن:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh | sudo bash
 ```
 
-راهنمای کامل: [docs/DEPLOY.md](docs/DEPLOY.md) · امنیت: [docs/SECURITY.md](docs/SECURITY.md)
+نقش `2) exit` را انتخاب کن، IP عمومی relay و exit را وارد کن و تنظیمات تونل را تعیین کن. برای exit دامنه لازم نیست. در پایان، اسکریپت pairing token را چاپ می‌کند؛ آن را مثل رمز عبور محرمانه نگه دار.
 
-## وضعیت آزمون
+### 2. نصب سرور relay و پنل
 
-منطق نصب‌کننده با دستورهای شبیه‌سازی‌شده آزمون شده است (`tests/installer`). هنوز روی دو VPS واقعی با
-BackPack، systemd، Nginx و Certbot واقعی اجرا نشده است.
+همین دستور را روی سرور relay اجرا کن، نقش `1) relay` را انتخاب کن و token مرحلهٔ قبل را وارد کن. فقط این سرور دامنهٔ پنل و پورت HTTPS را می‌پرسد. رکورد A دامنه باید به IP relay اشاره کند.
 
-## Remote OpenVPN node (exit server)
+صدور گواهی فعلاً با HTTP-01 انجام می‌شود؛ بنابراین ورودی TCP پورت 80 باید از اینترنت به relay برسد. پورت HTTPS انتخابی (معمولاً 443) نیز باید باز باشد. اگر UFW فعال است، نصب‌کننده قانون‌های لازم را اضافه می‌کند؛ فایروال پنل ارائه‌دهنده را جداگانه تنظیم کن.
 
-1. Add the exit VPS in **BackPack → Add node** using SSH root credentials. The host-key fingerprint is pinned on first connection; verify it independently.
-2. On that node card, choose **Install OpenVPN**. The panel installs a dedicated OpenVPN instance under `/etc/openvpn/server/openx`, a separate Agent service, and an SSH stdio bridge. Existing OpenVPN/BackPack services and their directories are not overwritten.
-3. The panel manages remote users and pulls online/usage state over the existing pinned SSH connection. No public Agent management port is opened.
-4. Open the selected UDP/TCP VPN port in the provider firewall/security group. The installer adds only its own host iptables rules.
-5. To remove the remote VPN, delete its users first, then use **Servers → Remove exit server**. The dedicated Open-X instance is removed; packages and unrelated services remain.
+## پورت‌ها
 
+| سرور | ورودی موردنیاز | کاربرد |
+| --- | --- | --- |
+| Relay | TCP 80 | اعتبارسنجی اولیه و تمدید گواهی Let's Encrypt |
+| Relay | پورت HTTPS انتخاب‌شده، معمولاً TCP 443 | پنل و وب‌سایت |
+| Relay | پورت‌ها و پروتکل‌های اعلام‌شده در نصب | اتصال کاربران و سرویس‌های تونل |
+| Exit | پورت تونل طبق حالت و پروتکل انتخاب‌شده | ارتباط بین exit و relay |
+| هر دو | TCP 22 | SSH و مدیریت سرور |
+
+Exit برای اجرای تونل به دامنه یا گواهی وب نیاز ندارد.
+
+## به‌روزرسانی و اجرای دوباره
+
+اجرای مجدد دستور نصب، تنظیمات ذخیره‌شده را به‌عنوان پیش‌فرض پیشنهاد می‌کند. ابتدا exit را نصب/به‌روزرسانی کن و سپس relay را. پیش از تغییرات مهم از داده‌های پنل و تنظیمات سرور نسخهٔ پشتیبان بگیر.
+
+## عیب‌یابی SSL
+
+اگر خطای صدور گواهی روی relay دیدی:
+
+1. رکورد A دامنه را با IP relay تطبیق بده و AAAA اشتباه را حذف کن.
+2. ورودی TCP پورت 80 را در فایروال VPS و فایروال ارائه‌دهنده باز کن.
+3. روی relay اجرا کن:
+
+   ```bash
+   sudo nginx -t
+   sudo ss -lntp | grep ':80'
+   sudo nginx -T | grep -n -A8 -B2 'acme-challenge'
+   ```
+
+خطای `connection reset` معمولاً یعنی اتصال به پورت 80 یا 443 توسط مسیر شبکه، فایروال یا NAT قطع شده است. گواهی اولیهٔ روش HTTP-01 را نمی‌توان با انتخاب پورت HTTPS دیگری صادر کرد.
+
+## راهنمای تکمیلی
+
+- [استقرار و تنظیمات](docs/DEPLOY.md)
+- [امنیت و نگهداری](docs/SECURITY.md)
+- [مجوز MIT](LICENSE)
+
+## آزمون‌ها
+
+منطق نصب‌کننده با محیط شبیه‌سازی‌شده بررسی می‌شود؛ این آزمون‌ها جای اجرای واقعی روی دو VPS و آزمون شبکه، systemd، Nginx و Certbot را نمی‌گیرند.
+
+## حذف
+
+اسکریپت `uninstall.sh` اجزای Open X را حذف می‌کند. پیش از حذف، از داده‌های موردنیاز نسخهٔ پشتیبان بگیر و README/راهنمای حذف را بررسی کن.
