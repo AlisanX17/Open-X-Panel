@@ -163,9 +163,7 @@ exec {sys.executable} "$@"
         return self.run_installer("install.sh", OPENX_ROLE="1", **opts)
 
     def test_relay_installs_local_openvpn_and_agent(self):
-        exit_result = self.exit()
-        self.assertEqual(exit_result.returncode, 0, exit_result.stderr)
-        token = exit_result.stdout.strip()
+        token = self.both()
         relay_result = self.relay(token)
         self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
         root = self.root
@@ -184,9 +182,8 @@ exec {sys.executable} "$@"
         db.close()
 
     def test_relay_chooses_free_openvpn_port_when_default_is_busy(self):
-        exit_result = self.exit()
-        self.assertEqual(exit_result.returncode, 0, exit_result.stderr)
-        relay_result = self.relay(exit_result.stdout.strip(), STUB_VPN_PORT1194_BUSY="1")
+        token = self.both()
+        relay_result = self.relay(token, STUB_VPN_PORT1194_BUSY="1")
         self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
         self.assertIn("port 1195", (self.root / "etc/openvpn/server/server.conf").read_text())
         self.assertIn("UDP/1194 is occupied; selected free OpenVPN port 1195/udp", relay_result.stderr)

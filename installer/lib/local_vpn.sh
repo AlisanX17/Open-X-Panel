@@ -22,9 +22,13 @@ setup_local_vpn(){
   fi
   if [[ -e "$conf" || -e "$ovpn/easy-rsa/easyrsa" ]]; then
     [[ -f "$conf" && -x "$ovpn/easy-rsa/easyrsa" ]] || die "An incomplete local OpenVPN install exists at $ovpn; repair it before installing Open X."
-    service=openvpn-server@server.service
-    systemctl cat "$service" >/dev/null 2>&1 || service=openvpn@server.service
-    systemctl cat "$service" >/dev/null 2>&1 || die "OpenVPN config exists but its systemd service was not found; refusing to start a competing server."
+    if [[ -f "$UNITS/openx-local-openvpn.service" ]]; then
+      service=openx-local-openvpn.service
+    else
+      service=openvpn-server@server.service
+      systemctl cat "$service" >/dev/null 2>&1 || service=openvpn@server.service
+      systemctl cat "$service" >/dev/null 2>&1 || die "OpenVPN config exists but its systemd service was not found; refusing to start a competing server."
+    fi
     LOCAL_VPN_PORT="$(awk '$1=="port" {print $2; exit}' "$conf")"; LOCAL_VPN_PORT="${LOCAL_VPN_PORT:-1194}"
     LOCAL_VPN_PROTO="$(awk '$1=="proto" {print $2; exit}' "$conf")"; LOCAL_VPN_PROTO="${LOCAL_VPN_PROTO:-udp}"
     [[ "$LOCAL_VPN_PROTO" == tcp-server ]] && LOCAL_VPN_PROTO=tcp

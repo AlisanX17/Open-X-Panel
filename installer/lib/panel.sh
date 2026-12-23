@@ -122,6 +122,8 @@ install_panel(){
   printf '#!/bin/sh\ncd %s/current/backend && exec runuser -u openx -- env DATA_DIR=%s %s/current/venv/bin/python -B -m app.cli "$@"\n' \
     "$APP" "$DATA" "$APP" | write_file "$R/usr/local/sbin/openx-cli" 755
   activate_code
+  PYTHONPATH="$RELEASE/backend" DATA_DIR="$DATA" "$PYTHON" -c 'from app.db import migrate; migrate()' \
+    || die "The panel database migration failed; see the installer output and restore the database backup if needed."
   unit_start openx-panel.service
   for ((i=0; i<${OPENX_HEALTH_TRIES:-40}; i++)); do
     if curl -fsS -H "Host: $DOMAIN" "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null | grep -q '"status":"ok"'; then ok=yes; break; fi
