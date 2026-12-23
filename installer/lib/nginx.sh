@@ -5,7 +5,7 @@ ACME_ROOT="$R/var/www/openx-acme"
 OLD_LINK="$R/etc/nginx/sites-enabled/open-x-panel" # site of the former Docker installer
 
 ask_domain(){
-  ask DOMAIN "Domain of THIS server (used only for SSL)" "$(state_get DOMAIN)"
+  ask DOMAIN "Domain for the panel on this relay server (used for HTTPS)" "$(state_get DOMAIN)"
   valid_domain "$DOMAIN" || die "Invalid domain."
   ask EMAIL "Let's Encrypt email (optional)" ""
 }
@@ -24,12 +24,15 @@ check_acme_http(){ # verify the temporary HTTP-01 path is served locally before 
   local token="openx-acme-check-$$" body="$ACME_ROOT/.well-known/acme-challenge/openx-acme-check-$$"
   install -d -m 755 "$(dirname "$body")"
   printf '%s' "$token" >"$body"
-  if ! curl --noproxy '*' -fsS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>/dev/null | grep -qxF "$token"; then
+  local response=""
+  response="$(curl --noproxy '*' -sS --max-time 5 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$token" 2>&1 || true)"
+  if [[ "$response" != "$token" ]]; then
     rm -f "$body"
-    die "Nginx cannot serve the ACME challenge on local HTTP port 80. Check the active site configuration and anything listening on port 80."
+    warn "Local ACME probe response was: ${response:0:240}"
+    die "Nginx did not return the ACME probe from its webroot on 127.0.0.1:80. Check the enabled Open X site, port 80 listener and webroot permissions."
   fi
   rm -f "$body"
-  say "Local ACME HTTP challenge check passed. The provider firewall must also allow inbound TCP port 80."
+  say "Local ACME HTTP check passed. Let’s Encrypt still needs inbound TCP port 80 to reach this relay."
 }
 
 nginx_apply(){ nginx -t >/dev/null 2>&1 || { nginx -t >&2 || true; die "Nginx rejected the configuration."; }; systemctl reload nginx; }
