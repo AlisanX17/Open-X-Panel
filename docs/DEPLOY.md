@@ -1,83 +1,58 @@
-# نصب و نگهداری (Native، بدون Docker)
+# نصب و نگهداری Open X Panel 2.0.1
 
-Ubuntu 22.04 یا 24.04، دسترسی root، و برای هر سرور یک رکورد DNS از نوع A.
-دامنه هر سرور فقط برای گواهی SSL همان سرور است.
+Open X روی Ubuntu 22.04 و 24.04 به‌صورت native نصب می‌شود. نصب‌کننده دو نقش دارد: relay میزبان پنل و نقطهٔ اتصال کاربران است؛ exit فقط برای تونل استفاده می‌شود.
 
-## نصب
+## نصب exit
 
-یک اسکریپت برای هر دو سرور:
+روی سرور exit دستور نصب را اجرا کن و نقش `2) exit` را انتخاب کن:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh | sudo bash
 ```
 
-اولین سؤال این است که الان روی کدام سرور هستید: `1` = relay (کاربران به آن وصل می‌شوند و پنل روی آن است)،
-`2` = exit (سرور خارج). **اول exit را نصب کنید**، چون توکن آنجا ساخته می‌شود.
+IP عمومی relay و exit، حالت و پروتکل تونل، پورت تونل و پورت‌های سرویس را وارد کن. exit دامنه، HTTPS یا گواهی SSL نمی‌خواهد. در پایان pairing token را محرمانه نگه دار.
 
-### exit (گزینه ۲)
+## نصب relay و پنل
 
-می‌پرسد: IP سرور relay، IP سرور exit، دامنه این سرور، ایمیل (اختیاری)، BBR، حالت `reverse` یا `direct`،
-Transport، پورت تونل، پورت سرویس‌ها (مثل `8443,2096`)، پورت HTTPS. در پایان **Pairing Token** چاپ می‌شود.
+همان دستور را روی سرور relay اجرا کن، نقش `1) relay` را انتخاب و pairing token را وارد کن. فقط این سرور دامنهٔ پنل، پورت HTTPS و اطلاعات مدیر را می‌پرسد. رکورد DNS از نوع A دامنه باید به IP relay اشاره کند.
 
-| حالت | جهت اتصال | Transport |
-|---|---|---|
-| reverse | exit به relay | tcp tcpmux stealth pck ws wsmux kcp quic udp xdi |
-| direct | relay به exit | pck (پیشنهادی) · xdi · sni |
+گواهی Let's Encrypt با HTTP-01 صادر و تمدید می‌شود؛ پس TCP پورت 80 باید از اینترنت به relay برسد. پورت HTTPS انتخابی (معمولاً TCP 443) و پورت‌های تونل/سرویس را هم در فایروال ارائه‌دهنده مجاز کن. اگر UFW روی سرور فعال باشد، نصب‌کننده قواعد میزبان را مدیریت می‌کند؛ UFW جایگزین فایروال ارائه‌دهنده نیست.
 
-`wss` و `wssmux` گواهی اختصاصی لازم دارند و در نصب‌کننده نیستند؛ از منوی `backpack` ساخته می‌شوند.
-در `xdi`/`sni` حالت direct، سرویس exit باید روی `0.0.0.0` یا `10.10.0.2` گوش دهد.
-پورت‌ها TCP هستند؛ UDP forwarding را در صورت نیاز از منوی BackPack فعال کنید.
+## پورت‌های شبکه
 
-### relay (گزینه ۱)
+| سرور | ورودی | کاربرد |
+| --- | --- | --- |
+| Relay | TCP 80 | صدور و تمدید گواهی HTTP-01 |
+| Relay | TCP پورت HTTPS انتخاب‌شده | دسترسی به پنل |
+| Relay | پورت‌های تونل و سرویس انتخاب‌شده | اتصال کاربران و تونل |
+| Exit | پورت تونل طبق حالت و پروتکل | ارتباط با relay |
+| هر دو | TCP 22 | SSH |
 
-IP هر دو سرور و توکن را می‌گیرد؛ حالت، Transport و پورت‌ها از توکن خوانده می‌شوند. سپس تونل ساخته و
-**با عبور واقعی داده تا سرور exit و برگشت** آزمایش می‌شود. اگر پاسخی نیاید، نصب برگردانده می‌شود.
-بعد دامنه relay، BBR، پورت HTTPS، مدیر پنل و SSL.
+حالت‌های تونل: `reverse` یعنی exit به relay وصل می‌شود؛ `direct` یعنی relay به exit وصل می‌شود. پروتکل‌های در دسترس بر اساس حالت در نصب‌کننده نمایش داده می‌شوند.
 
-پورت‌های فایروال ارائه‌دهنده: ۸۰ و پورت HTTPS روی هر دو سرور؛ در reverse پورت تونل روی relay،
-در direct پورت تونل روی exit؛ و پورت‌های سرویس روی relay.
+## عیب‌یابی گواهی
+
+اگر صدور گواهی روی relay شکست خورد، رکورد A را بررسی کن، AAAA اشتباه را حذف کن و TCP 80 را در فایروال VPS و فایروال ارائه‌دهنده باز کن. سپس:
+
+```bash
+sudo nginx -t
+sudo ss -lntp | grep ':80'
+sudo nginx -T | grep -n -A8 -B2 'acme-challenge'
+```
+
+HTTP-01 فقط روی TCP پورت 80 اعتبارسنجی می‌شود؛ تغییر پورت HTTPS جای آن را نمی‌گیرد. خطای `connection reset` معمولاً از فایروال، NAT یا مسیر شبکه است.
 
 ## نگهداری
 
 | کار | دستور |
-|---|---|
-| وضعیت | `systemctl status openx-panel openx-probe openx-tunnel` |
-| لاگ | `journalctl -u openx-panel -f` |
-| توکن جدید (روی exit) | `bash /opt/openx/current/install.sh token` |
+| --- | --- |
+| وضعیت پنل | `systemctl status openx-panel` |
+| لاگ پنل | `journalctl -u openx-panel -f` |
+| ساخت token تازه روی exit | `bash /opt/openx/current/install.sh token` |
 | بازیابی رمز مدیر | `openx-cli reset-password <username>` |
-| به‌روزرسانی / تغییر تنظیم | اجرای دوباره `install.sh` از سورس جدید |
-| حذف (داده حفظ می‌شود) | `bash /opt/openx/current/uninstall.sh` |
-| حذف کامل | `bash /opt/openx/current/uninstall.sh --purge` |
+| نصب دوباره/به‌روزرسانی | اجرای دستور نصب از نسخهٔ جدید |
+| حذف | `bash /opt/openx/current/uninstall.sh` |
 
-مسیرها: کد `/opt/openx/current`، دیتابیس `/var/lib/openx/panel`، اسرار `/etc/openx`.
-اگر تنها آدرس قابل دسترس PyPI یک mirror است، `PIP_INDEX_URL` را تنظیم کنید.
+پیش از به‌روزرسانی یا حذف از دیتابیس و تنظیمات مهم نسخهٔ پشتیبان بگیر. نصب‌کننده در صورت خطا، تغییرات تحت مدیریت خود را rollback می‌کند؛ بسته‌های apt و گواهی صادرشده حذف نمی‌شوند.
 
-## دستورهای دیگر با curl
-
-```bash
-URL=https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh
-curl -fsSL $URL | sudo bash -s -- token        # توکن جدید روی exit
-curl -fsSL $URL | sudo bash -s -- --uninstall  # حذف
-```
-
-## Rollback
-
-هر خطا فایل‌ها، سرویس‌ها، قوانین UFW، تنظیم Nginx، تنظیم تونل و دیتابیس را به وضعیت قبل برمی‌گرداند.
-بسته‌های apt و گواهی‌های صادرشده باقی می‌مانند.
-
-## مهاجرت از نصب Docker
-
-نصب relay، دیتابیس volume قدیمی، کلید رمزنگاری و رمزهای `/opt/open-x-panel/.env` را کپی می‌کند
-و سایت Nginx قدیمی را غیرفعال می‌کند. کانتینرها و داده قدیمی حذف نمی‌شوند. پیش از مهاجرت کانتینرها را متوقف کنید.
-
-## اجرای غیرتعاملی
-
-هر پرسش با متغیر `OPENX_<NAME>` پاسخ داده می‌شود (مثلاً `OPENX_DOMAIN`)، همراه `OPENX_NONINTERACTIVE=1`.
-توکن: `OPENX_TOKEN_FILE=/root/token`.
-
-## BackPack
-
-اگر BackPack از قبل روی سرور باشد، در اولین نصب Open X **خودش و تونل‌هایش حذف** و v2.0.0 جایگزین می‌شود.
-تنظیمات قبلی در `/var/lib/openx/backpack-old-*` نگه داشته می‌شود. حذف فقط بعد از دانلود و بررسی موفق نسخه جدید انجام می‌شود.
-
-نسخه v2.0.0 مستقیم از ریلیز رسمی با بررسی SHA-256 نصب می‌شود. نصب آفلاین: آرشیو و `SHA256SUMS` را در یک پوشه بگذارید و `BACKPACK_ASSETS=/path` را تنظیم کنید.
+راهنمای امنیت: [SECURITY.md](SECURITY.md)
