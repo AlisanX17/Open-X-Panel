@@ -206,7 +206,7 @@ exec {sys.executable} "$@"
         self.assertEqual({f: (self.root / f).read_text() for f in files}, before)
         self.assertEqual(os.readlink(self.root / "opt/openx/current"), release)
         self.assertEqual(sorted(self.rules()), rules)
-        self.assertTrue(self.units()["openx-probe.service"]["active"])
+        self.assertTrue(self.units()["openx-panel.service"]["active"])
 
     def both(self, **extra):
         """Exit install, then a fresh root for the relay server with a live probe responder."""
