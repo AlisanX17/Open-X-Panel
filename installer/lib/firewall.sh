@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # UFW rules owned by Open X. Only rules we added are recorded and ever removed.
 FW_RULES="$ETC/firewall.rules"
 FW_ON=no

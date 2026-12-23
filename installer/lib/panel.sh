@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Panel backend (venv + systemd) and, when OpenVPN exists on this host, the local agent.
 API_PORT="${OPENX_API_PORT:-8765}"
 PANEL_ENV="$ETC/panel.env"

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # OS checks, packages, addresses and BBR.
 preflight(){
   local id="" version="" line

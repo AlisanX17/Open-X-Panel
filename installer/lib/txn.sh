@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Journalled rollback: every change registers its inverse; a failed run replays them in reverse.
 TXN=""
 

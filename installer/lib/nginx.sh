@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Nginx site + Let's Encrypt. The domain is used for TLS only; it never touches the tunnel.
 SITE="$R/etc/nginx/sites-available/openx.conf"
 SITE_LINK="$R/etc/nginx/sites-enabled/openx.conf"

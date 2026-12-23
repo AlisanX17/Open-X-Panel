@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The one installation flow. ROLE (relay|exit) only decides the steps that really differ.
 
 ask_tunnel_settings(){ # exit: the tunnel is defined here

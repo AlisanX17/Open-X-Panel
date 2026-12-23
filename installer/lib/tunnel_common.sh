@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Helpers shared by both roles.
 forwards_port(){ # is port $1 one of the forwarded (listen) ports?
   local range

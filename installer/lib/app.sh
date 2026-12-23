@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Versioned code releases: /opt/openx/current -> releases/<id>. Rollback restores the symlink.
 RELEASE=""
 install_code(){

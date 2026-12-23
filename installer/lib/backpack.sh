@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # BackPack installation and tunnel lifecycle.
 BP_VERSION=v2.0.0
 
