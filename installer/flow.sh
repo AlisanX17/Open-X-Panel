@@ -43,18 +43,16 @@ check_ports(){
     check_reserved_ports "$web $HTTPS_PORT $api" "$web $HTTPS_PORT $api"
     return
   fi
-  if [[ "$MODE" == direct ]]; then check_reserved_ports "$web" "$web $api"
-  else check_reserved_ports "" "$web $api"; fi
-  ask_https_port
-  [[ "$MODE" != direct || "$TUNNEL_PORT" != "$HTTPS_PORT" ]] || die "Tunnel port and HTTPS port must differ."
+  if [[ "$MODE" == direct ]]; then check_reserved_ports "$web" ""
+  else check_reserved_ports "" ""; fi
 }
 
 open_firewall(){
   local range
   fw_setup
-  fw_allow 80/tcp
-  fw_allow "$HTTPS_PORT/tcp"
   if [[ "$ROLE" == relay ]]; then
+    fw_allow 80/tcp
+    fw_allow "$HTTPS_PORT/tcp"
     [[ "$MODE" == direct ]] || fw_tunnel_port "$EXIT_IP"
     for range in $(py pairing.py ranges <<<"$SPEC"); do fw_allow "$range/tcp"; done
   elif [[ "$MODE" == direct ]]; then
@@ -85,19 +83,22 @@ finish_message(){
 }
 
 run_install(){
-  local -a packages=(ca-certificates curl openssl iproute2 iptables nginx certbot python3)
+  local -a packages=(ca-certificates curl openssl iproute2 iptables python3)
   ask_ips
   [[ "$ROLE" != relay ]] || read_pairing_token
-  ask_domain
+  if [[ "$ROLE" == relay ]]; then ask_domain; else DOMAIN="" EMAIL=""; fi
   ask_bbr
   [[ "$ROLE" != exit ]] || ask_tunnel_settings
   check_ports
-  if [[ "$ROLE" == relay ]]; then ask_admin; packages+=(python3-venv); fi
+  if [[ "$ROLE" == relay ]]; then
+    ask_admin
+    packages+=(nginx certbot python3-venv)
+  fi
 
   txn_begin
   apt_install "${packages[@]}"
-  require_free_web_port
-  check_dns
+  [[ "$ROLE" != relay ]] || require_free_web_port
+  [[ "$ROLE" != relay ]] || check_dns
   install_backpack
   install_code
   apply_bbr
@@ -107,7 +108,6 @@ run_install(){
     activate_code
     install_probe
     apply_tunnel exit
-    configure_site static
   else
     SRC="$RELEASE"
     apply_tunnel relay
