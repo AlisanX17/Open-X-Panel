@@ -23,7 +23,7 @@ import probe  # noqa: E402
 import tunnel  # noqa: E402
 
 RELAY, EXIT = "192.0.2.10", "198.51.100.20"
-STUBS = ("apt-get", "systemctl", "ufw", "certbot", "nginx", "getent", "curl", "id", "useradd", "groupadd",
+STUBS = ("apt-get", "systemctl", "ufw", "certbot", "nginx", "getent", "curl", "id", "useradd", "groupadd", "fuser",
          "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl")
 
 
@@ -154,8 +154,7 @@ exec {sys.executable} "$@"
     def relay(self, token, **extra):
         path = self.root / "token"
         path.write_text(token)
-        opts = dict(STUB_DNS=RELAY, OPENX_TOKEN_FILE=str(path), STUB_FORWARD="1",
-                    OPENX_DNS_PROVIDER="cloudflare", OPENX_CF_API_TOKEN="test-token-secret")
+        opts = dict(STUB_DNS=RELAY, OPENX_TOKEN_FILE=str(path), STUB_FORWARD="1")
         opts.update(extra)
         return self.run_installer("install.sh", OPENX_ROLE="1", **opts)
 
@@ -234,14 +233,11 @@ exec {sys.executable} "$@"
         self.assertTrue(self.units()["openx-panel.service"]["active"])
         self.assertIn(f"from {EXIT} to any port 3080 proto tcp", self.rules())
         self.assertIn("listen 2443 ssl", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
-        self.assertNotIn("listen 80", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
-        self.assertNotIn("80/tcp", self.rules())
-        cred = self.root / "etc/letsencrypt/openx-cloudflare.ini"
-        self.assertEqual(cred.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(cred.read_text(), "dns_cloudflare_api_token = test-token-secret\n")
+        self.assertIn("listen 80", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
+        self.assertIn("80/tcp", self.rules())
         calls = (self.root / "stub/calls.log").read_text()
-        self.assertNotIn("test-token-secret", calls + result.stdout + result.stderr)
-        self.assertIn("--dns-cloudflare-credentials", calls)
+        self.assertIn("--webroot", calls)
+        self.assertTrue(self.units().get("certbot.timer", {}).get("enabled", False))
         self.assertTrue((self.root / "opt/openx/current/web/index.html").exists())
         self.stop_relay()
         key = (self.root / "etc/openx/keys/node-encryption.key").read_bytes()
@@ -269,17 +265,15 @@ exec {sys.executable} "$@"
                 self.assertFalse((self.root / "etc/systemd/system/openx-panel.service").exists())
                 self.assertEqual(self.rules(), [])
 
-    def test_manual_dns_creates_explicit_renewal_command_and_disables_timer(self):
+    def test_http01_renews_automatically(self):
         token = self.both()
-        result = self.relay(token, OPENX_DNS_PROVIDER="manual", OPENX_CF_API_TOKEN="")
+        result = self.relay(token)
         self.assertEqual(result.returncode, 0, result.stderr)
-        renewal = self.root / "usr/local/sbin/openx-manual-cert-renew"
-        self.assertTrue(renewal.exists())
-        self.assertEqual(renewal.stat().st_mode & 0o777, 0o700)
-        self.assertIn("certbot certonly --manual", renewal.read_text())
-        self.assertFalse(self.units().get("certbot.timer", {}).get("enabled", False))
+        renewal = self.root / "etc/letsencrypt/renewal/s.example.com.conf"
+        self.assertEqual(renewal.read_text(), "authenticator = webroot\n")
+        self.assertTrue(self.units().get("certbot.timer", {}).get("enabled", False))
 
-    def test_existing_http_certificate_is_migrated_to_dns01(self):
+    def test_existing_dns_certificate_is_migrated_to_http01(self):
         token = self.both()
         live = self.root / "etc/letsencrypt/live/s.example.com"
         live.mkdir(parents=True)
@@ -287,13 +281,19 @@ exec {sys.executable} "$@"
         (live / "privkey.pem").write_text("old key")
         renewal = self.root / "etc/letsencrypt/renewal/s.example.com.conf"
         renewal.parent.mkdir(parents=True)
-        renewal.write_text("authenticator = webroot\n")
+        renewal.write_text("authenticator = dns-cloudflare\n")
         result = self.relay(token)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "stub/calls.log").read_text()
         self.assertIn("--force-renewal", calls)
-        self.assertIn("--dns-cloudflare-credentials", calls)
-        self.assertEqual(renewal.read_text(), "authenticator = dns-cloudflare\n")
+        self.assertIn("--webroot", calls)
+        self.assertEqual(renewal.read_text(), "authenticator = webroot\n")
+
+    def test_port80_listener_is_stopped_before_http01(self):
+        token = self.both()
+        result = self.relay(token, STUB_PORT80_BUSY="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fuser -k -TERM 80/tcp", (self.root / "stub/calls.log").read_text())
 
     def test_imports_previous_docker_installation(self):
         token = self.both()

@@ -24,12 +24,29 @@ ask_https_port(){ # 443, unless the forwarded services need it
   fi
   ask HTTPS_PORT "HTTPS port of this server's website" "$default"
   valid_port "$HTTPS_PORT" || die "Invalid port."
+  [[ "$HTTPS_PORT" != 80 ]] || die "HTTPS cannot use TCP port 80; HTTP-01 needs it for domain validation."
 }
 
 require_free_web_port(){ # a reload does not report a failed bind, so check first
-  local p
-  for p in "$HTTPS_PORT"; do
-    if ss -H -lntp "sport = :$p" 2>/dev/null | grep -v '"nginx"' | grep -q .; then die "Port $p is used by another program."; fi
+  local p listeners foreign
+  for p in 80 "$HTTPS_PORT"; do
+    listeners="$(ss -H -lntp "sport = :$p" 2>/dev/null || true)"
+    foreign="$(printf '%s\n' "$listeners" | grep -v '"nginx"' | grep -q . && printf yes || true)"
+    [[ -n "$foreign" ]] || continue
+    if [[ "$p" == 80 ]]; then
+      say "Stopping the process occupying TCP port 80 so Certbot can validate the domain."
+      for attempt in {1..10}; do
+        listeners="$(ss -H -lntp 'sport = :80' 2>/dev/null || true)"
+        foreign="$(printf '%s\n' "$listeners" | grep -v '"nginx"' | grep -q . && printf yes || true)"
+        [[ -n "$foreign" ]] || break
+        if ((attempt == 1)); then fuser -k -TERM 80/tcp >/dev/null 2>&1 || true; fi
+        if ((attempt == 4)); then fuser -k -KILL 80/tcp >/dev/null 2>&1 || true; fi
+        sleep 1
+      done
+      [[ -z "$foreign" ]] || die "TCP port 80 is still occupied after stopping its listener. Stop the service that restarts it, then retry."
+    else
+      die "HTTPS port $p is used by another program. Stop it or choose a free panel HTTPS port."
+    fi
   done
 }
 

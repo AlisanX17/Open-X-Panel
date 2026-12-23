@@ -37,7 +37,7 @@ read_pairing_token(){ # relay: the tunnel settings come from the token
 }
 
 check_ports(){
-  local web="22" api="${OPENX_API_PORT:-8765}"
+  local web="22 80" api="${OPENX_API_PORT:-8765}"
   if [[ "$ROLE" == relay ]]; then
     ask_https_port
     check_reserved_ports "$web $HTTPS_PORT $api" "$web $HTTPS_PORT $api"
@@ -51,6 +51,7 @@ open_firewall(){
   local range
   fw_setup
   if [[ "$ROLE" == relay ]]; then
+    fw_allow 80/tcp
     fw_allow "$HTTPS_PORT/tcp"
     [[ "$MODE" == direct ]] || fw_tunnel_port "$EXIT_IP"
     for range in $(py pairing.py ranges <<<"$SPEC"); do fw_allow "$range/tcp"; done
@@ -91,8 +92,7 @@ run_install(){
   check_ports
   if [[ "$ROLE" == relay ]]; then
     ask_admin
-    ask_dns_provider
-    packages+=(nginx certbot python3-certbot-dns-cloudflare python3-venv)
+    packages+=(nginx certbot psmisc python3-venv)
   fi
 
   txn_begin

@@ -49,8 +49,12 @@ elif name == "certbot":
     (live / "fullchain.pem").write_text("cert"); (live / "privkey.pem").write_text("key")
     renewal = ROOT / "etc/letsencrypt/renewal" / f"{domain}.conf"
     renewal.parent.mkdir(parents=True, exist_ok=True)
-    authenticator = "dns-cloudflare" if "--dns-cloudflare-credentials" in args else "manual"
-    renewal.write_text(f"authenticator = {authenticator}\n")
+    renewal.write_text("authenticator = webroot\n")
+elif name == "ss":
+    if "sport = :80" in args and os.environ.get("STUB_PORT80_BUSY") and not (STATE / "port80-released").exists():
+        print('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("apache2",pid=4321,fd=4))')
+elif name == "fuser":
+    if "80/tcp" in args and "-k" in args: (STATE / "port80-released").touch()
 elif name == "getent":
     if args[0] == "ahostsv4": print(os.environ["STUB_DNS"], "STREAM")
     else: sys.exit(2)
