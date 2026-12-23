@@ -25,7 +25,7 @@ if [[ -z "$SELF" || ! -f "$(dirname "$SELF")/installer/flow.sh" ]]; then
 fi
 SRC="$(cd "$(dirname "$SELF")" && pwd)"
 
-for lib in common txn system firewall backpack app nginx panel tunnel_common; do source "$SRC/installer/lib/$lib.sh"; done
+for lib in common txn system firewall backpack app nginx panel local_vpn tunnel_common; do source "$SRC/installer/lib/$lib.sh"; done
 source "$SRC/installer/flow.sh"
 
 ask_role(){ # the first question: which server is this?

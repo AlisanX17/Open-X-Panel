@@ -24,7 +24,7 @@ import tunnel  # noqa: E402
 
 RELAY, EXIT = "192.0.2.10", "198.51.100.20"
 STUBS = ("apt-get", "systemctl", "ufw", "certbot", "nginx", "getent", "curl", "id", "useradd", "groupadd", "fuser",
-         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl")
+         "chown", "ip", "ss", "sshd", "sysctl", "modprobe", "openssl", "openvpn")
 
 
 def fake_release(folder, binary_text):
@@ -115,6 +115,10 @@ class Flows(unittest.TestCase):
                   "run/systemd/system", "usr/local/sbin"):
             (self.root / d).mkdir(parents=True)
         (self.root / "etc/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
+        easyrsa = self.root / "usr/share/easy-rsa/easyrsa"
+        easyrsa.parent.mkdir(parents=True)
+        easyrsa.write_text("#!/bin/sh\nmkdir -p pki/issued pki/private\nprintf cert > pki/crl.pem\n")
+        easyrsa.chmod(0o755)
         for name in STUBS:
             (self.root / "bin" / name).symlink_to(HERE / "stubs.py")
         os.chmod(HERE / "stubs.py", 0o755)
@@ -157,6 +161,38 @@ exec {sys.executable} "$@"
         opts = dict(STUB_DNS=RELAY, OPENX_TOKEN_FILE=str(path), STUB_FORWARD="1")
         opts.update(extra)
         return self.run_installer("install.sh", OPENX_ROLE="1", **opts)
+
+    def test_relay_installs_local_openvpn_and_agent(self):
+        exit_result = self.exit()
+        self.assertEqual(exit_result.returncode, 0, exit_result.stderr)
+        token = exit_result.stdout.strip()
+        relay_result = self.relay(token)
+        self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
+        root = self.root
+        conf = (root / "etc/openvpn/server/server.conf").read_text()
+        self.assertIn("port 1194", conf)
+        self.assertIn("management 127.0.0.1 7505", conf)
+        self.assertTrue((root / "etc/systemd/system/openx-local-openvpn.service").exists())
+        self.assertTrue((root / "etc/systemd/system/openx-local-vpn-firewall.service").exists())
+        agent_unit = (root / "etc/systemd/system/openx-agent.service").read_text()
+        self.assertIn("OPENX_MGMT_PORT=7505", agent_unit)
+        token_path = root / "etc/openx-agent/token"
+        self.assertEqual(token_path.stat().st_mode & 0o777, 0o600)
+        db = sqlite3.connect(root / "var/lib/openx/panel/openx.db")
+        self.assertEqual(db.execute("SELECT port,protocol,subnet,management_port FROM vpn_servers WHERE id=1").fetchone(),
+                         (1194, "udp", "10.8.0.0/24", 7505))
+        db.close()
+
+    def test_relay_chooses_free_openvpn_port_when_default_is_busy(self):
+        exit_result = self.exit()
+        self.assertEqual(exit_result.returncode, 0, exit_result.stderr)
+        relay_result = self.relay(exit_result.stdout.strip(), STUB_VPN_PORT1194_BUSY="1")
+        self.assertEqual(relay_result.returncode, 0, relay_result.stderr)
+        self.assertIn("port 1195", (self.root / "etc/openvpn/server/server.conf").read_text())
+        self.assertIn("UDP/1194 is occupied; selected free OpenVPN port 1195/udp", relay_result.stderr)
+        db = sqlite3.connect(self.root / "var/lib/openx/panel/openx.db")
+        self.assertEqual(db.execute("SELECT port FROM vpn_servers WHERE id=1").fetchone()[0], 1195)
+        db.close()
 
     def units(self):
         return json.loads((self.root / "stub/units").read_text())

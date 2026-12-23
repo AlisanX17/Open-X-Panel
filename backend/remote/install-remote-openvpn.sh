@@ -75,7 +75,7 @@ if ! port_free "$PORT"; then
 fi
 MGMT_PORT=""
 for candidate in $(seq 27505 27605); do
-  if ! ss -H -lnt | awk '{print $4}' | grep -Eq "[:.]${candidate}$"; then MGMT_PORT="$candidate"; break; fi
+  if ! ss -H -lnt | awk '{print $5}' | grep -Eq "[:.]${candidate}$"; then MGMT_PORT="$candidate"; break; fi
 done
 [[ -n "$MGMT_PORT" ]] || { echo "No free management port found."; exit 6; }
 echo "OPENX_SELECTED_PORT=$PORT"

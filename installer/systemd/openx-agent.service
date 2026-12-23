@@ -5,6 +5,9 @@ After=network.target
 [Service]
 Environment=OPENX_SOCKET_UID=@PANEL_UID@
 Environment=OPENX_PUBLIC_IP=@PUBLIC_IP@
+Environment=OPENX_MGMT_PORT=@MGMT_PORT@
+Environment=OPENX_MGMT_PW_FILE=@MGMT_PW@
+Environment=OPENX_PRIMARY_SUBNET=@PRIMARY_SUBNET@
 ExecStart=/usr/bin/python3 /opt/openx-agent/openx-agent.py
 Restart=always
 RestartSec=3
