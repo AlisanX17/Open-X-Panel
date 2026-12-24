@@ -138,8 +138,6 @@ persist-tun
 user nobody
 group nogroup
 management 127.0.0.1 ${MGMT_PORT} ${MGMT_PW}
-management-client-user root
-management-client-group root
 client-config-dir ${OVPN_DIR}/ccd
 status ${STATE_DIR}/status.log
 verb 3
