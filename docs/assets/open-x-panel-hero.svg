@@ -1,17 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
   <title id="title">Open X Panel</title>
-  <desc id="desc">هویت بصری مشکی و زرد برای پنل مدیریت OpenVPN</desc>
+  <desc id="desc">پنل مدیریت OpenVPN؛ Relay داخل، Exit خارج، مدیریت متمرکز</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111214"/><stop offset="1" stop-color="#050506"/></linearGradient>
-    <linearGradient id="yellow" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe27a"/><stop offset="1" stop-color="#f2c230"/></linearGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#fff" stroke-opacity=".035"/></pattern>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c1713"/><stop offset=".48" stop-color="#090b0d"/><stop offset="1" stop-color="#15120a"/></linearGradient>
+    <radialGradient id="glow" cx=".08" cy=".1" r=".92"><stop stop-color="#f2c230" stop-opacity=".12"/><stop offset="1" stop-color="#f2c230" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#fff" stroke-opacity=".035"/></pattern>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe27a"/><stop offset="1" stop-color="#e5ad13"/></linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#f2c230" stop-opacity=".08"/><stop offset="1" stop-color="#f2c230"/></linearGradient>
   </defs>
-  <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
-  <rect width="1200" height="360" rx="28" fill="url(#grid)"/>
-  <circle cx="1010" cy="180" r="132" fill="#f2c230" fill-opacity=".055"/>
-  <path d="m954 93 47 55 47-55h33l-63 73 66 101h-35l-50-76-51 76h-34l68-101-61-73z" fill="url(#yellow)"/>
-  <path d="M89 278V82h18l112 140V82h25v196h-18L114 137v141z" fill="#f3f1e8" fill-opacity=".94"/>
-  <path d="M274 230c0-31 23-53 56-53s56 22 56 53-23 53-56 53-56-22-56-53zm86 0c0-19-12-32-30-32s-30 13-30 32 12 32 30 32 30-13 30-32z" fill="#f2c230"/>
-  <text x="89" y="322" fill="#9a9ba0" font-family="Arial,sans-serif" font-size="15" letter-spacing="3">OPENVPN OPERATIONS · RELAY / EXIT · VERSION 1.0.0</text>
-  <rect x="1105" y="50" width="42" height="4" rx="2" fill="#f2c230"/>
+  <rect x="12" y="12" width="1176" height="276" rx="24" fill="url(#base)" stroke="#f2c230" stroke-opacity=".22"/>
+  <rect x="12" y="12" width="1176" height="276" rx="24" fill="url(#glow)"/>
+  <rect x="12" y="12" width="1176" height="276" rx="24" fill="url(#grid)"/>
+  <!-- Open X mark -->
+  <path d="M93 100h18v34a27 27 0 0 0 54 0v-8m0 0a10 10 0 1 0 20 0 10 10 0 0 0-20 0m-52-26V81a7 7 0 0 1 7-7h5m29 0h5a7 7 0 0 1 7 7v19" fill="none" stroke="url(#mark)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m141 106 18 18 18-18m-18 18v22" fill="none" stroke="url(#mark)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+  <text x="210" y="144" fill="#f5f4ef" font-family="Arial,sans-serif" font-size="58" font-weight="700" letter-spacing="-1">Open X Panel</text>
+  <text x="212" y="188" fill="#c4c6c2" font-family="Arial,sans-serif" font-size="20">OpenVPN management · Relay in Iran · Exit abroad</text>
+  <rect x="212" y="208" width="333" height="31" rx="15.5" fill="#f2c230" fill-opacity=".07" stroke="#f2c230" stroke-opacity=".35"/>
+  <circle cx="230" cy="223.5" r="4" fill="#f2c230"/>
+  <text x="244" y="229" fill="#f5d96d" font-family="Arial,sans-serif" font-size="13" letter-spacing=".7">OPENVPN  ·  BACKPACK  ·  LIVE PANEL  ·  v1.0.0</text>
+  <path d="m878 78 68 72-68 72" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="3"/>
+  <path d="m946 78 68 72-68 72" fill="none" stroke="#f2c230" stroke-opacity=".22" stroke-width="3"/>
+  <path d="m1014 78 68 72-68 72" fill="none" stroke="url(#arrow)" stroke-width="4"/>
 </svg>
