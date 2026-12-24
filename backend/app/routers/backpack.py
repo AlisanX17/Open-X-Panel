@@ -220,6 +220,12 @@ def tunnel_status(node_id: int, name: str, admin: dict = Depends(require_admin))
     return _call(node_id, "status", {"name": data.name})
 
 
+@router.post("/nodes/{node_id}/tunnels/{name}/linktest")
+def tunnel_linktest(node_id: int, name: str, admin: dict = Depends(require_admin)):
+    data = TunnelName(name=name)
+    return _call(node_id, "linktest", {"name": data.name})
+
+
 @router.post("/nodes/{node_id}/tunnels/{name}/{action}")
 def tunnel_action(node_id: int, name: str, action: str, request: Request, admin: dict = Depends(require_admin)):
     data = TunnelName(name=name)
@@ -326,12 +332,6 @@ def paired_logs(pair_id: int, side: str = "left", lines: int = 150, admin: dict 
     node_id = pair[f"{side}_node_id"]
     name = pair[f"{side}_tunnel"]
     return _call(node_id, "logs", {"name": name, "lines": max(1, min(lines, 500))})
-
-
-@router.post("/nodes/{node_id}/tunnels/{name}/linktest")
-def tunnel_linktest(node_id: int, name: str, admin: dict = Depends(require_admin)):
-    data = TunnelName(name=name)
-    return _call(node_id, "linktest", {"name": data.name})
 
 
 @router.get("/nodes/{node_id}/tunnels/{name}/settings")
