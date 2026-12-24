@@ -32,13 +32,17 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((answer(self.server.key, nonce) + "\n").encode())
 
 
+def free_bind(sock: socket.socket) -> None:
+    # IP_FREEBIND: a tunnel address may not exist yet when the service starts.
+    sock.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
+
+
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = True
 
     def server_bind(self):
-        # IP_FREEBIND: a tunnel address may not exist yet when the service starts.
-        self.socket.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
+        free_bind(self.socket)
         super().server_bind()
 
 
@@ -52,7 +56,10 @@ class UdpHandler(socketserver.BaseRequestHandler):
 
 class UdpServer(socketserver.UDPServer):
     allow_reuse_address = True
-    server_bind = Server.server_bind
+
+    def server_bind(self):
+        free_bind(self.socket)
+        super().server_bind()
 
 
 def check_udp(host: str, port: int, key: str, timeout: float = 5) -> bool:
