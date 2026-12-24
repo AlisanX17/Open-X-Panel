@@ -162,7 +162,10 @@ Type=simple
 ExecStart=/usr/sbin/openvpn --config ${OVPN_DIR}/server.conf
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN
+# OpenVPN starts as root, drops to nobody:nogroup, and retains only
+# CAP_NET_ADMIN for TUN/routing operations. The bounding set must also allow
+# the privilege drop and capability transition performed by OpenVPN.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=true
 [Install]
