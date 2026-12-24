@@ -32,20 +32,9 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((answer(self.server.key, nonce) + "\n").encode())
 
 
-class UDPHandler(socketserver.BaseRequestHandler):
-    def handle(self):
-        data, sock = self.request
-        nonce = data[:128].decode("ascii", "replace").strip()
-        if len(nonce) == 32:
-            sock.sendto((answer(self.server.key, nonce) + "\n").encode(), self.client_address)
-
-
-class UDPServer(socketserver.ThreadingUDPServer):
-    daemon_threads = True
-
-    def server_bind(self):
-        self.socket.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
-        super().server_bind()
+def free_bind(sock: socket.socket) -> None:
+    # IP_FREEBIND: a tunnel address may not exist yet when the service starts.
+    sock.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -53,9 +42,37 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
     def server_bind(self):
-        # IP_FREEBIND: a tunnel address may not exist yet when the service starts.
-        self.socket.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_FREEBIND", 15), 1)
+        free_bind(self.socket)
         super().server_bind()
+
+
+class UdpHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        nonce = data[:128].decode("ascii", "replace").strip()
+        if len(nonce) == 32:
+            sock.sendto((answer(self.server.key, nonce) + "\n").encode(), self.client_address)
+
+
+class UdpServer(socketserver.UDPServer):
+    allow_reuse_address = True
+
+    def server_bind(self):
+        free_bind(self.socket)
+        super().server_bind()
+
+
+def check_udp(host: str, port: int, key: str, timeout: float = 5) -> bool:
+    nonce = secrets.token_hex(16)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect((host, port))
+            sock.send((nonce + "\n").encode())
+            reply = sock.recv(256).strip()
+    except OSError:
+        return False
+    return hmac.compare_digest(reply, answer(key, nonce).encode())
 
 
 def check(host: str, port: int, key: str, timeout: float = 5) -> bool:
@@ -70,20 +87,6 @@ def check(host: str, port: int, key: str, timeout: float = 5) -> bool:
     return hmac.compare_digest(reply.encode(), answer(key, nonce).encode())
 
 
-def check_udp(host: str, port: int, key: str, timeout: float = 5) -> bool:
-    """Same challenge over UDP, for carriers (BackPack reverse/udp) that only forward datagrams."""
-    nonce = secrets.token_hex(16)
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as conn:
-            conn.settimeout(timeout)
-            conn.connect((host, port))
-            conn.send((nonce + "\n").encode())
-            reply = conn.recv(128).strip()
-    except OSError:
-        return False
-    return hmac.compare_digest(reply, answer(key, nonce).encode())
-
-
 def wait(port: int, key: str, seconds: int, udp: bool = False) -> bool:
     deadline = time.monotonic() + seconds
     while True:
@@ -96,9 +99,9 @@ def wait(port: int, key: str, seconds: int, udp: bool = False) -> bool:
 
 def main() -> None:
     address = (os.environ.get("OPENX_PROBE_BIND", "127.0.0.1"), int(os.environ["OPENX_PROBE_PORT"]))
-    server, datagrams = Server(address, Handler), UDPServer(address, UDPHandler)
-    server.key = datagrams.key = os.environ["OPENX_PROBE_KEY"]
-    threading.Thread(target=datagrams.serve_forever, daemon=True).start()
+    server, udp = Server(address, Handler), UdpServer(address, UdpHandler)
+    server.key = udp.key = os.environ["OPENX_PROBE_KEY"]
+    threading.Thread(target=udp.serve_forever, daemon=True).start()
     server.serve_forever()
 
 

@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-APP_VERSION = "2.0.4"
+APP_VERSION = "1.0.0"
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
 DB_PATH = DATA_DIR / "openx.db"
@@ -37,7 +37,7 @@ PAYMENT_STATUSES = ("success", "failed", "pending")
 DEFAULT_SETTINGS = {
     "panel_name": "Open X Panel",
     "timezone": "UTC",
-    "accent_color": "#ff8a24",
+    "accent_color": "#f2c230",
     "logo": "",
     "currency_label": "تومان",
     "session_hours": "8",

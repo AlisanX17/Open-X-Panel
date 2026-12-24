@@ -1,4 +1,3 @@
-# shellcheck shell=bash
 # Panel backend (venv + systemd) and, when OpenVPN exists on this host, the local agent.
 API_PORT="${OPENX_API_PORT:-8765}"
 PANEL_ENV="$ETC/panel.env"
@@ -11,9 +10,13 @@ LEGACY_KEY="$R/etc/openx-backpack/node-encryption.key"
 env_quote(){ local v="${1//\\/\\\\}"; printf '"%s"' "${v//\"/\\\"}"; }
 
 ask_admin(){
-  ADMIN_USER="admin" ADMIN_PASS="" GENERATED=no
+  ADMIN_USER="" ADMIN_PASS="" GENERATED=no
   [[ -f "$PANEL_ENV" || -f "$LEGACY/.env" ]] && return 0
-  ADMIN_PASS="$(openssl rand -hex 18)"; GENERATED=yes
+  ask ADMIN_USER "Panel admin username" admin
+  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "Username must be 3-32 characters."
+  ask ADMIN_PASS "Admin password (empty = generate)" "" secret
+  if [[ -z "$ADMIN_PASS" ]]; then ADMIN_PASS="$(openssl rand -hex 14)"; GENERATED=yes; fi
+  ((${#ADMIN_PASS}>=14)) || die "Password must be at least 14 characters."
 }
 
 ensure_user(){
@@ -76,19 +79,16 @@ ENV
 
 install_agent(){
   local ovpn="$R/etc/openvpn/server" token="$R/etc/openx-agent/token"
-  install_openvpn_from_repo
-  configure_openx_management
-  read_openvpn_settings
-  sync_client_profiles
-  check_openvpn_listening
-  fw_allow "$LOCAL_VPN_PORT/$LOCAL_VPN_PROTO"
+  if [[ ! -x "$ovpn/easy-rsa/easyrsa" ]]; then
+    say "No local OpenVPN (easy-rsa) on this server; local agent skipped. Exit VPN nodes are managed from the panel."
+    return 0
+  fi
   install -d -m 700 "$R/etc/openx-agent"
   install -d -m 755 "$R/var/lib/openx-agent" "$R/var/lib/openx-agent/run" "$R/var/lib/openx-agent/instances" "$R/etc/openx-agent/instances"
   [[ -s "$token" ]] || openssl rand -hex 32 | write_file "$token" 600
   write_file "$R/opt/openx-agent/openx-agent.py" 755 <"$SRC/backend/remote/openx-agent.py"
   write_file "$R/opt/openx-agent/multi_server.py" 644 <"$SRC/agent/multi_server.py"
-  sed -e "s/@PANEL_UID@/$PANEL_UID/" -e "s/@PUBLIC_IP@/$SELF_IP/" -e "s/@MGMT_PORT@/$LOCAL_MGMT_PORT/" \
-    "$SRC/installer/systemd/openx-agent.service" | write_file "$UNITS/openx-agent.service" 644
+  sed -e "s/@PANEL_UID@/$PANEL_UID/" -e "s/@PUBLIC_IP@/$SELF_IP/" "$SRC/installer/systemd/openx-agent.service" | write_file "$UNITS/openx-agent.service" 644
   { grep -v '^AGENT_TOKEN=' "$PANEL_ENV"; printf 'AGENT_TOKEN=%s\n' "$(cat "$token")"; } | write_file "$PANEL_ENV" 600
   unit_start openx-agent.service
 }
@@ -119,22 +119,10 @@ install_panel(){
   printf '#!/bin/sh\ncd %s/current/backend && exec runuser -u openx -- env DATA_DIR=%s %s/current/venv/bin/python -B -m app.cli "$@"\n' \
     "$APP" "$DATA" "$APP" | write_file "$R/usr/local/sbin/openx-cli" 755
   activate_code
-  PYTHONPATH="$RELEASE/backend" DATA_DIR="$DATA" "$PYTHON" -c 'from app.db import migrate; migrate()' \
-    || die "Could not prepare the panel database before starting the service."
   unit_start openx-panel.service
   for ((i=0; i<${OPENX_HEALTH_TRIES:-40}; i++)); do
     if curl -fsS -H "Host: $DOMAIN" "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null | grep -q '"status":"ok"'; then ok=yes; break; fi
     sleep 2
   done
   [[ "$ok" == yes ]] || die "The panel did not become healthy; see: journalctl -u openx-panel -n 50"
-  "$PYTHON" - "$DATA/openx.db" "$LOCAL_VPN_PORT" "$LOCAL_VPN_PROTO" "$LOCAL_VPN_SUBNET" "$LOCAL_MGMT_PORT" \
-    <<'PY' || die "Could not save the installed OpenVPN settings in the panel database."
-import sqlite3,sys
-db=sqlite3.connect(sys.argv[1])
-try:
-    changed=db.execute("UPDATE vpn_servers SET port=?,protocol=?,subnet=?,management_port=? WHERE id=1",sys.argv[2:]).rowcount
-    if changed != 1: raise RuntimeError("primary VPN server row is missing")
-    db.commit()
-finally: db.close()
-PY
 }

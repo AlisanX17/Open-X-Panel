@@ -1,4 +1,3 @@
-# shellcheck shell=bash
 # Shared settings, logging, prompts and validation. Sourced, never executed.
 # OPENX_ROOT relocates every managed path (used by the tests).
 R="${OPENX_ROOT:-}"

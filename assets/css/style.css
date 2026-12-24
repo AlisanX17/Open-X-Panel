@@ -1,4 +1,4 @@
-/* Open X Panel — design system v3 (black · ivory · silver · gold) */
+/* Open X Panel 1.0.0 — premium black and yellow design system */
 @font-face{font-family:Vazirmatn;font-weight:400;font-display:swap;src:url(../fonts/Vazirmatn-Regular.woff2) format("woff2")}
 @font-face{font-family:Vazirmatn;font-weight:500;font-display:swap;src:url(../fonts/Vazirmatn-Medium.woff2) format("woff2")}
 @font-face{font-family:Vazirmatn;font-weight:700;font-display:swap;src:url(../fonts/Vazirmatn-Bold.woff2) format("woff2")}
@@ -6,7 +6,7 @@
 :root{
   --bg:#09090a;--side:#0d0d0f;--panel:#131315;--panel2:#1a1a1d;--panel3:#232327;
   --line:#222226;--line2:#303036;--text:#f4f2ed;--muted:#a0a4ab;--dim:#6e727a;--silver:#cfd3d9;
-  --accent:#c9a24b;--on-accent:#1a1406;
+  --accent:#f2c230;--on-accent:#171305;
   --accent-t:color-mix(in srgb,var(--accent) 78%,#fff);
   --accent-bg:color-mix(in srgb,var(--accent) 12%,transparent);
   --accent-line:color-mix(in srgb,var(--accent) 38%,transparent);
@@ -182,7 +182,7 @@ input[type=checkbox]:focus{box-shadow:0 0 0 3px var(--accent-bg)}
 .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
 .form-grid .full,.form-grid .form-error,.form-grid .form-actions{grid-column:1/-1}
 .form-actions{display:flex;gap:10px;margin-top:4px}
-.form-error{color:var(--red);font-size:12.5px;min-height:18px}
+.form-error{color:var(--red);font-size:12.5px;min-height:18px;white-space:pre-wrap;unicode-bidi:plaintext;max-height:35vh;overflow:auto;overflow-wrap:anywhere}
 .form-ok{color:var(--green);font-size:12.5px}
 .stack{display:grid;gap:16px;max-width:560px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}

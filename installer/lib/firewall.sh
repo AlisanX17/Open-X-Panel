@@ -1,12 +1,23 @@
-# shellcheck shell=bash
 # UFW rules owned by Open X. Only rules we added are recorded and ever removed.
 FW_RULES="$ETC/firewall.rules"
 FW_ON=no
 
 fw_setup(){
+  local ssh_ports p
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then FW_ON=yes
+  elif confirm ENABLE_FIREWALL "UFW is not active. Enable it? SSH stays open; other listening services get blocked"; then
+    command -v ufw >/dev/null || apt_install ufw
+    ssh_ports="$(ss -H -lntp 2>/dev/null | awk '/"sshd?"/ {n=split($4,a,":"); print a[n]}' | sort -u || true)"
+    [[ -z "${SSH_CONNECTION:-}" ]] || ssh_ports="$ssh_ports ${SSH_CONNECTION##* }"
+    # with socket activation ss shows systemd as the owner, so also ask sshd itself
+    ssh_ports="$ssh_ports $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' || true)"
+    [[ "$ssh_ports" =~ [0-9] ]] || ssh_ports=22
+    for p in $ssh_ports; do ufw allow "$p/tcp" >/dev/null; done
+    txn_undo ufw --force disable
+    ufw --force enable >/dev/null
+    FW_ON=yes
   else
-    warn "UFW is inactive; it was left unchanged. Allow the displayed service ports in the provider firewall."
+    warn "Firewall left unchanged. Open the required ports yourself (and in the provider's security group)."
     return 0
   fi
   fw_remove_all # re-install: drop our old rules; the caller adds the new set

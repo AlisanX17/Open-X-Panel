@@ -25,7 +25,7 @@ if [[ -z "$SELF" || ! -f "$(dirname "$SELF")/installer/flow.sh" ]]; then
 fi
 SRC="$(cd "$(dirname "$SELF")" && pwd)"
 
-for lib in common txn system firewall backpack app nginx openvpn_repo panel tunnel_common; do source "$SRC/installer/lib/$lib.sh"; done
+for lib in common txn system firewall backpack app nginx panel tunnel_common; do source "$SRC/installer/lib/$lib.sh"; done
 source "$SRC/installer/flow.sh"
 
 ask_role(){ # the first question: which server is this?
@@ -42,15 +42,14 @@ main(){
   local command="${1:-}"
   case "$command" in
     --uninstall) exec bash "$SRC/uninstall.sh" "${@:2}" ;;
-    ""|token|check) ;;
-    *) die "Usage: install.sh [token|check|--uninstall]" ;;
+    ""|token) ;;
+    *) die "Usage: install.sh [token|--uninstall]" ;;
   esac
   preflight
   if [[ "$command" == token ]]; then
     [[ "$(state_get ROLE)" == exit ]] || die "Tokens are issued on the exit server."
     print_token; return
   fi
-  if [[ "$command" == check ]]; then run_check; return; fi
   install -d -m 755 "$ETC" "$STATE"
   exec 9>"$STATE/install.lock"; flock -n 9 || die "Another installation is running."
   ask_role

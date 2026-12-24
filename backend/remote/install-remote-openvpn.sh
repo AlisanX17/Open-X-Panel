@@ -27,7 +27,6 @@ cleanup_on_error() {
     if [[ -n "${PORT:-}" ]]; then iptables -D INPUT -p "$PROTO" --dport "$PORT" -j ACCEPT 2>/dev/null || true; fi
     if [[ -n "${SUBNET:-}" ]]; then
       iptables -D FORWARD -s "$SUBNET" -j ACCEPT 2>/dev/null || true
-      iptables -D FORWARD -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$SUBNET" ! -d "$SUBNET" -j MASQUERADE 2>/dev/null || true
     fi
     rm -rf "$OVPN_DIR" "$STATE_DIR" "$AGENT_HOME" "$STAGE_DIR"
@@ -57,8 +56,8 @@ done
 [[ "$STAGE_DIR" == /tmp/openx-remote-stage-* && -s "$STAGE_DIR/openx-agent.py" && -s "$STAGE_DIR/remote-rpc.py" && -s "$STAGE_DIR/uninstall-remote-openvpn.sh" ]] || { echo "Agent staging files missing."; exit 3; }
 if [[ -e /etc/sysctl.d/99-openx-remote-vpn.conf ]]; then echo "Open-X forwarding config already exists."; exit 3; fi
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y openvpn easy-rsa iptables python3 iproute2 curl openssl
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y openvpn easy-rsa iptables python3 iproute2 curl openssl
 if [[ -z "$PUBLIC_IP" ]]; then PUBLIC_IP="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org)"; fi
 [[ "$PUBLIC_IP" =~ ^[0-9.]+$ ]] || { echo "public IPv4 detection failed"; exit 5; }
 
@@ -83,14 +82,7 @@ echo "OPENX_SELECTED_PORT=$PORT"
 echo "OPENX_SELECTED_MGMT_PORT=$MGMT_PORT"
 
 CREATED=1
-# Run OpenVPN as a dedicated unprivileged account; do not ask OpenVPN to
-# change uid/gid itself after startup.
-if ! getent group openvpn >/dev/null; then groupadd --system openvpn; fi
-if ! getent passwd openvpn >/dev/null; then
-  useradd --system --gid openvpn --home-dir /nonexistent --shell /usr/sbin/nologin openvpn
-fi
-install -d -o root -g openvpn -m 750 "$OVPN_DIR"
-install -d -o openvpn -g openvpn -m 750 "$STATE_DIR"
+install -d -m 700 "$OVPN_DIR"
 install -d -m 755 "$STATE_DIR/run" "$AGENT_HOME"
 install -m 755 "$STAGE_DIR/openx-agent.py" "$AGENT_HOME/openx-agent.py"
 install -m 755 "$STAGE_DIR/remote-rpc.py" "$AGENT_HOME/remote-rpc.py"
@@ -106,18 +98,7 @@ openvpn --genkey secret "$OVPN_DIR/tc.key"
 cp "$EASYRSA_DIR/pki/crl.pem" "$OVPN_DIR/crl.pem"
 chmod 644 "$OVPN_DIR/crl.pem"
 printf '%s\n' "$(openssl rand -hex 32)" > "$MGMT_PW"
-chmod 640 "$MGMT_PW"
-
-# Grant only the OpenVPN service account read/traverse access to its runtime
-# material. The Easy-RSA CA private key remains root-only.
-chgrp -R openvpn "$EASYRSA_DIR"
-find "$EASYRSA_DIR" -type d -exec chmod 750 {} +
-chmod 640 "$EASYRSA_DIR/pki/ca.crt" \
-  "$EASYRSA_DIR/pki/issued/server.crt" \
-  "$EASYRSA_DIR/pki/dh.pem" \
-  "$EASYRSA_DIR/pki/private/server.key"
-chgrp openvpn "$OVPN_DIR/tc.key" "$OVPN_DIR/crl.pem" "$MGMT_PW"
-chmod 640 "$OVPN_DIR/tc.key" "$OVPN_DIR/crl.pem" "$MGMT_PW"
+chmod 600 "$MGMT_PW"
 
 CLIENT_PROTO="$PROTO"
 SERVER_PROTO="$PROTO"
@@ -154,22 +135,25 @@ crl-verify ${OVPN_DIR}/crl.pem
 keepalive 10 120
 persist-key
 persist-tun
+user nobody
+group nogroup
 management 127.0.0.1 ${MGMT_PORT} ${MGMT_PW}
 client-config-dir ${OVPN_DIR}/ccd
 status ${STATE_DIR}/status.log
 verb 3
 EOF
 install -d -m 755 "$OVPN_DIR/ccd"
-chgrp openvpn "$OVPN_DIR/server.conf" "$OVPN_DIR/ccd"
-chmod 640 "$OVPN_DIR/server.conf"
-chmod 750 "$OVPN_DIR/ccd"
+chmod 600 "$OVPN_DIR/server.conf"
+# OpenVPN runs as nobody after start: it must still reach crl.pem and ccd/ (revoke, disable)
+chmod 711 "$OVPN_DIR"
+chmod 755 "$OVPN_DIR/ccd"
+chmod o+x /etc/openvpn /etc/openvpn/server
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-openx-remote-vpn.conf
 # Insert our own copies even if identical rules pre-exist; the uninstaller removes
 # exactly one copy, leaving any pre-existing rule intact.
 iptables -I INPUT 1 -p "$PROTO" --dport "$PORT" -j ACCEPT
 iptables -I FORWARD 1 -s "$SUBNET" -j ACCEPT
-iptables -I FORWARD 1 -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 iptables -t nat -I POSTROUTING 1 -s "$SUBNET" ! -d "$SUBNET" -j MASQUERADE
 
 cat > /etc/systemd/system/openx-remote-openvpn.service <<EOF
@@ -179,15 +163,10 @@ After=network-online.target
 Wants=network-online.target
 [Service]
 Type=simple
-User=openvpn
-Group=openvpn
 ExecStart=/usr/sbin/openvpn --config ${OVPN_DIR}/server.conf
 Restart=on-failure
 RestartSec=3
-# OpenVPN starts unprivileged and receives only the network capability
-# required to configure its TUN interface and routes.
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_IPC_LOCK CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_SYS_CHROOT CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
 NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
@@ -196,14 +175,13 @@ EOF
 cat > /etc/systemd/system/openx-remote-vpn-firewall.service <<EOF
 [Unit]
 Description=Open X Panel VPN firewall rules
-After=network-online.target ufw.service
+After=network-online.target
 Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p ${PROTO} --dport ${PORT} -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I INPUT 1 -p ${PROTO} --dport ${PORT} -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C FORWARD -s ${SUBNET} -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I FORWARD 1 -s ${SUBNET} -j ACCEPT'
-ExecStart=/bin/sh -c '/usr/sbin/iptables -C FORWARD -d ${SUBNET} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I FORWARD 1 -d ${SUBNET} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -t nat -C POSTROUTING -s ${SUBNET} ! -d ${SUBNET} -j MASQUERADE 2>/dev/null || /usr/sbin/iptables -t nat -A POSTROUTING -s ${SUBNET} ! -d ${SUBNET} -j MASQUERADE'
 [Install]
 WantedBy=multi-user.target
@@ -243,16 +221,10 @@ p.chmod(0o600)
 PY
 systemctl daemon-reload
 systemctl enable --now openx-remote-vpn-firewall.service openx-remote-openvpn.service openx-remote-agent.service
-systemctl is-active --quiet openx-remote-openvpn.service
-systemctl is-active --quiet openx-remote-agent.service
-# a "simple" unit counts as active before OpenVPN has bound its port: wait for the listener
-SCAN=-lnt; [[ "$PROTO" != udp ]] || SCAN=-lnu
-LISTENING=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if [[ -n "$(ss -H "$SCAN" "sport = :$PORT")" ]] && systemctl is-active --quiet openx-remote-openvpn.service; then LISTENING=1; break; fi
-  sleep 1
+sleep 4  # a bad start shows up a moment later, not immediately
+for unit in openx-remote-openvpn.service openx-remote-agent.service; do
+  systemctl is-active --quiet "$unit" || { journalctl -u "$unit" -n 15 --no-pager >&2 || true; echo "$unit did not stay running" >&2; exit 7; }
 done
-[[ $LISTENING -eq 1 ]] || { echo "OpenVPN is not listening on $PROTO/$PORT; see journalctl -u openx-remote-openvpn" >&2; exit 7; }
 echo "OPENX_REMOTE_VPN_READY"
 rm -rf "$STAGE_DIR"
 CREATED=0

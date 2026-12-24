@@ -52,6 +52,7 @@ def reverse_body(spec: dict, role: str) -> dict:
         "token": spec["secret"],
         "ports": ",".join(spec["ports"] + [probe_mapping(spec)]) if relay else "",
         "preset": "balance",
+        **({"tune": {"acceptUDP": bool(spec.get("udp"))}} if relay else {}),
     }}
 
 
@@ -73,9 +74,7 @@ def direct_toml(spec: dict, role: str) -> str:
 def apply(spec: dict, role: str) -> None:
     if spec["mode"] == "reverse":
         node("apply", reverse_body(spec, role))
-        result = node("restart", {"name": NAME})
-        if isinstance(result, dict) and result.get("active") is False:
-            raise ValueError("BackPack applied the tunnel, but its service is not running")
+        node("restart", {"name": NAME})
         return
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -94,8 +93,8 @@ def main(argv: list[str]) -> int:
         if argv[0] == "apply":
             apply(spec, argv[1])
         elif argv[0] == "verify":
-            if not probe.wait(spec["probe_local"], probe.key_from_secret(spec["secret"]), int(argv[1]),
-                              udp=spec["transport"] == "udp"):
+            udp = spec["mode"] == "reverse" and spec["transport"] == "udp"  # that transport carries UDP only
+            if not probe.wait(spec["probe_local"], probe.key_from_secret(spec["secret"]), int(argv[1]), udp):
                 return 1
         elif argv[0] == "probe-env":
             print(f"OPENX_PROBE_BIND={TUN_IP['exit'] if routed(spec) else '127.0.0.1'}\n"

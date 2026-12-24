@@ -40,10 +40,8 @@ def port(value) -> int:
 
 
 def parse_ports(text) -> list[str]:
-    """Validate optional BackPack service mappings. The tunnel health probe is always automatic."""
+    """'443, 8443=2096, 2000-2010' -> validated list of BackPack mappings."""
     items = text if isinstance(text, list) else [x.strip() for x in str(text).split(",") if x.strip()]
-    if not items:
-        return []
     seen: set[int] = set()
     for item in items:
         m = PORT_RE.match(str(item))
@@ -58,6 +56,8 @@ def parse_ports(text) -> list[str]:
         if span & seen:
             raise PairingError(f"port listed twice: {item!r}")
         seen |= span
+    if not items:
+        raise PairingError("at least one forwarded port is required")
     return items
 
 
@@ -84,6 +84,7 @@ def validate(spec: dict) -> dict:
             "probe_port": port(spec["probe_port"]),
             "probe_local": port(spec["probe_local"]),
             "secret": str(spec["secret"]),
+            "udp": bool(spec.get("udp", False)) or (mode, transport) == ("reverse", "udp"),
         }
     except (KeyError, TypeError) as exc:
         raise PairingError("token is missing required fields") from exc
@@ -94,36 +95,26 @@ def validate(spec: dict) -> dict:
     for first, last in listen_ranges(clean["ports"]):
         if any(first <= p <= last for p in (clean["tunnel_port"], clean["probe_local"])):
             raise PairingError("a forwarded port collides with the tunnel or probe port")
-    if clean["tunnel_port"] in (clean["probe_port"], clean["probe_local"]):
-        raise PairingError("the tunnel port collides with the private health probe port")
     return clean
 
 
-def _pick(first: int, *avoid) -> int:
-    taken = {str(value) for value in avoid}
-    while True:
-        value = first + secrets.randbelow(5000)
-        if str(value) not in taken:
-            return value
-
-
-def repick(spec: dict, field: str, *avoid) -> dict:
-    """Move one private probe port away from a port that is already in use."""
-    first = {"probe_local": 20000, "probe_port": 25000}[field]
-    return validate(dict(spec, **{field: _pick(first, spec["tunnel_port"], spec[field], *avoid)}))
-
-
-def new_spec(mode, transport, relay_ip, exit_ip, tunnel_port, ports, previous: dict | None = None) -> dict:
+def new_spec(mode, transport, relay_ip, exit_ip, tunnel_port, ports, previous: dict | None = None,
+             udp: bool = False) -> dict:
     previous = previous or {}
     return validate({
         "mode": mode, "transport": transport, "relay_ip": relay_ip, "exit_ip": exit_ip,
-        "tunnel_port": tunnel_port, "ports": ports,
-        "probe_local": previous["probe_local"] if str(previous.get("probe_local", tunnel_port)) != str(tunnel_port)
-        else _pick(20000, tunnel_port),
-        "probe_port": previous["probe_port"] if str(previous.get("probe_port", tunnel_port)) != str(tunnel_port)
-        else _pick(25000, tunnel_port),
+        "tunnel_port": tunnel_port, "ports": ports, "udp": udp,
+        "probe_local": previous.get("probe_local") or 20000 + secrets.randbelow(5000),
+        "probe_port": previous.get("probe_port") or 25000 + secrets.randbelow(5000),
         "secret": previous.get("secret") or secrets.token_urlsafe(48),
     })
+
+
+def validate_optional(spec: dict, key: str):
+    """Specs saved by an older installer have no "udp" entry."""
+    if key == "udp":
+        return "yes" if spec.get("udp") else "no"
+    return spec[key]
 
 
 def _checksum(body: str) -> str:
@@ -160,19 +151,14 @@ def main(argv: list[str]) -> int:
     try:
         if cmd == "new":  # args: mode transport relay exit tunnel_port ports; stdin: previous spec or empty
             previous = sys.stdin.read().strip()
-            print(json.dumps(new_spec(*argv[1:7], previous=json.loads(previous) if previous else None)))
+            print(json.dumps(new_spec(*argv[1:7], previous=json.loads(previous) if previous else None,
+                                      udp=argv[7:8] == ["yes"])))
         elif cmd == "encode":
             print(encode(json.load(sys.stdin)))
         elif cmd == "decode":
             print(json.dumps(decode(sys.stdin.read())))
-        elif cmd == "relay":
-            spec = validate(json.load(sys.stdin))
-            spec["ports"] = []
-            print(json.dumps(spec, sort_keys=True))
-        elif cmd == "repick":  # args: field [ports to avoid]
-            print(json.dumps(repick(validate(json.load(sys.stdin)), *argv[1:]), sort_keys=True))
         elif cmd == "get":
-            value = json.load(sys.stdin)[argv[1]]
+            value = validate_optional(json.load(sys.stdin), argv[1])
             print(",".join(value) if isinstance(value, list) else value)
         elif cmd == "ranges":
             for first, last in listen_ranges(parse_ports(json.load(sys.stdin)["ports"])):

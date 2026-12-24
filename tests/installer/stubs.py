@@ -43,37 +43,17 @@ elif name == "ufw":
     elif words[0] == "allow": save("ufw", rules + [" ".join(words[1:])])
     elif words[:2] == ["delete", "allow"]: save("ufw", [r for r in rules if r != " ".join(words[2:])])
 elif name == "certbot":
-    domain = args[args.index("-d") + 1]
-    live = ROOT / "etc/letsencrypt/live" / domain
-    live.mkdir(parents=True, exist_ok=True)
+    live = ROOT / "etc/letsencrypt/live" / args[args.index("-d") + 1]
+    live.mkdir(parents=True)
     (live / "fullchain.pem").write_text("cert"); (live / "privkey.pem").write_text("key")
-    renewal = ROOT / "etc/letsencrypt/renewal" / f"{domain}.conf"
-    renewal.parent.mkdir(parents=True, exist_ok=True)
-    renewal.write_text("authenticator = webroot\n")
-elif name == "ss":
-    if "sport = :80" in args and os.environ.get("STUB_PORT80_BUSY") and not (STATE / "port80-released").exists():
-        print('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("apache2",pid=4321,fd=4))')
-    wanted = args[-1].rsplit(":", 1)[-1]
-    proto = "udp" if "-lunp" in args else "tcp"
-    for entry in os.environ.get("STUB_LISTEN", "").split():  # e.g. tcp/3080/apache2
-        kind, number, program = entry.split("/")
-        if (kind, number) == (proto, wanted):
-            print(f'LISTEN 0 128 0.0.0.0:{number} 0.0.0.0:* users:(("{program}",pid=999,fd=3))')
-    conf = ROOT / "etc/openvpn/server/server.conf"
-    if conf.exists() and load("units", {}).get("openvpn-server@server.service", {}).get("active"):
-        words = dict(line.split()[:2] for line in conf.read_text().splitlines() if len(line.split()) > 1)
-        if (words.get("port"), words.get("proto", "")[:3]) == (wanted, proto):
-            print(f'LISTEN 0 128 0.0.0.0:{wanted} 0.0.0.0:* users:(("openvpn",pid=777,fd=5))')
-elif name == "fuser":
-    if "80/tcp" in args and "-k" in args: (STATE / "port80-released").touch()
 elif name == "getent":
     if args[0] == "ahostsv4": print(os.environ["STUB_DNS"], "STREAM")
     else: sys.exit(2)
 elif name == "curl":
     if any("codeload.github.com" in a for a in args): sys.stdout.buffer.write(Path(os.environ["STUB_TARBALL"]).read_bytes())
     elif "-o" in args: Path(args[args.index("-o") + 1]).write_text("true\n")
-    elif any("/.well-known/acme-challenge/" in a for a in args):
-        print("probe failed" if os.environ.get("STUB_ACME_PROBE_FAIL") else next(a.rsplit("/", 1)[-1] for a in args if "/.well-known/acme-challenge/" in a))
+    elif "/.well-known/acme-challenge/" in args[-1]:  # stand-in for Nginx serving the webroot
+        print((ROOT / "var/www/openx-acme" / args[-1].split("127.0.0.1/", 1)[1]).read_text(), end="")
     else: print('{"status":"ok"}')
 elif name == "id":
     print(10001)
@@ -91,9 +71,6 @@ elif name == "backpack":
         if tunnel:
             (ROOT / "etc/backpack" / "openx.toml").write_text("reverse " + tunnel["role"])
             (ROOT / "etc/systemd/system" / "backpack-openx.service").write_text("[Service]\n")
-            units = load("units", {})
-            units["backpack-openx.service"] = {"active": True, "enabled": True}
-            save("units", units)
             if tunnel["role"] == "server" and os.environ.get("STUB_FORWARD"):
                 # stand-in for BackPack: relay the probe mapping to the "exit" responder
                 local, target = tunnel["ports"].split(",")[-1].split("=")
