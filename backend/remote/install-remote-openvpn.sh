@@ -37,6 +37,8 @@ cleanup_on_error() {
   exit "$rc"
 }
 trap cleanup_on_error EXIT
+trap 'exit 130' HUP INT TERM
+trap '' PIPE
 
 [[ "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$ ]] || { echo "invalid name"; exit 2; }
 [[ "$REQUESTED_PORT" =~ ^[0-9]{1,5}$ ]] && ((REQUESTED_PORT>=1024 && REQUESTED_PORT<=65535)) || { echo "invalid port"; exit 2; }
@@ -47,16 +49,43 @@ n=ipaddress.ip_network(sys.argv[1], strict=True)
 assert n.version == 4 and 16 <= n.prefixlen <= 28
 assert not n.overlaps(ipaddress.ip_network("10.8.0.0/24"))
 PY
-[[ ! -e "$OVPN_DIR" ]] || { echo "Open X VPN directory already exists; refusing to overwrite it."; exit 3; }
-for unit in openx-remote-agent.service openx-remote-openvpn.service openx-remote-vpn-firewall.service; do
-  [[ ! -e "/etc/systemd/system/$unit" ]] || { echo "Open X remote service already exists: $unit"; exit 3; }
-done
-[[ ! -e "$AGENT_HOME" ]] || { echo "Remote Agent directory already exists; refusing to overwrite it."; exit 3; }
-[[ ! -e "$STATE_DIR" && ! -e "$TOKEN_FILE" ]] || { echo "Remote Agent state/token already exists; refusing to overwrite it."; exit 3; }
+[[ -c /dev/net/tun ]] || { echo "کارت شبکه TUN روی این سرور فعال نیست؛ آن را از پنل ارائه‌دهنده سرور فعال کنید." >&2; exit 3; }
 [[ "$STAGE_DIR" == /tmp/openx-remote-stage-* && -s "$STAGE_DIR/openx-agent.py" && -s "$STAGE_DIR/remote-rpc.py" && -s "$STAGE_DIR/uninstall-remote-openvpn.sh" ]] || { echo "Agent staging files missing."; exit 3; }
-if [[ -e /etc/sysctl.d/99-openx-remote-vpn.conf ]]; then echo "Open-X forwarding config already exists."; exit 3; fi
+
+# Leftovers of an earlier installation: back them up and remove them, unless that VPN is serving users.
+remove_leftovers() {
+  local issued port proto subnet backup
+  issued=0  # a half-finished installation may not have a PKI yet
+  [[ ! -d "$EASYRSA_DIR/pki/issued" ]] || issued="$(find "$EASYRSA_DIR/pki/issued" -name '*.crt' ! -name server.crt | wc -l)"
+  if ((issued > 0)) && systemctl is-active --quiet openx-remote-openvpn.service; then
+    echo "روی این سرور یک VPN فعال با $issued کاربر از قبل نصب است و برای حفظ کاربران دست‌نخورده ماند. اگر آن را نمی‌خواهید، روی سرور خارج دستور systemctl stop openx-remote-openvpn را اجرا کنید و دوباره نصب بزنید (از آن بکاپ گرفته می‌شود)." >&2
+    exit 3
+  fi
+  if [[ -d "$OVPN_DIR" ]]; then
+    backup="/root/openx-vpn-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
+    tar -czf "$backup" -C / "${OVPN_DIR#/}" || { echo "گرفتن بکاپ از نصب قبلی ناموفق بود." >&2; exit 3; }
+    echo "previous installation saved to $backup"
+  fi
+  systemctl disable --now openx-remote-agent.service openx-remote-openvpn.service openx-remote-vpn-firewall.service >/dev/null 2>&1 || true
+  if [[ -f "$OVPN_DIR/server.conf" ]]; then
+    port="$(awk '$1=="port"{print $2;exit}' "$OVPN_DIR/server.conf")"
+    proto="$(awk '$1=="proto"{print $2;exit}' "$OVPN_DIR/server.conf")"; proto="${proto%-server}"
+    subnet="$(awk '$1=="server"{print $2"/"$3;exit}' "$OVPN_DIR/server.conf")"
+    iptables -D INPUT -p "$proto" --dport "$port" -j ACCEPT 2>/dev/null || true
+    iptables -D FORWARD -s "$subnet" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -D POSTROUTING -s "$subnet" ! -d "$subnet" -j MASQUERADE 2>/dev/null || true
+  fi
+  rm -f /etc/systemd/system/openx-remote-{agent,openvpn,vpn-firewall}.service /etc/sysctl.d/99-openx-remote-vpn.conf "$TOKEN_FILE"
+  rm -rf "$OVPN_DIR" "$STATE_DIR" "$AGENT_HOME"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl reset-failed openx-remote-agent.service openx-remote-openvpn.service openx-remote-vpn-firewall.service >/dev/null 2>&1 || true
+}
+for path in "$OVPN_DIR" "$STATE_DIR" "$AGENT_HOME" "$TOKEN_FILE" /etc/sysctl.d/99-openx-remote-vpn.conf /etc/systemd/system/openx-remote-{agent,openvpn,vpn-firewall}.service; do
+  if [[ -e "$path" ]]; then remove_leftovers; break; fi
+done
 export DEBIAN_FRONTEND=noninteractive
-apt-get -o DPkg::Lock::Timeout=300 update
+dpkg --configure -a || true  # finish an interrupted earlier package installation
+apt-get -o DPkg::Lock::Timeout=300 update || echo "apt update reported errors; continuing with the known package lists"
 apt-get -o DPkg::Lock::Timeout=300 install -y openvpn easy-rsa iptables python3 iproute2 curl openssl
 if [[ -z "$PUBLIC_IP" ]]; then PUBLIC_IP="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org)"; fi
 [[ "$PUBLIC_IP" =~ ^[0-9.]+$ ]] || { echo "public IPv4 detection failed"; exit 5; }
