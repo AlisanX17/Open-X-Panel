@@ -52,6 +52,7 @@ def reverse_body(spec: dict, role: str) -> dict:
         "token": spec["secret"],
         "ports": ",".join(spec["ports"] + [probe_mapping(spec)]) if relay else "",
         "preset": "balance",
+        **({"tune": {"acceptUDP": bool(spec.get("udp"))}} if relay else {}),
     }}
 
 
@@ -92,7 +93,8 @@ def main(argv: list[str]) -> int:
         if argv[0] == "apply":
             apply(spec, argv[1])
         elif argv[0] == "verify":
-            if not probe.wait(spec["probe_local"], probe.key_from_secret(spec["secret"]), int(argv[1])):
+            udp = spec["mode"] == "reverse" and spec["transport"] == "udp"  # that transport carries UDP only
+            if not probe.wait(spec["probe_local"], probe.key_from_secret(spec["secret"]), int(argv[1]), udp):
                 return 1
         elif argv[0] == "probe-env":
             print(f"OPENX_PROBE_BIND={TUN_IP['exit'] if routed(spec) else '127.0.0.1'}\n"

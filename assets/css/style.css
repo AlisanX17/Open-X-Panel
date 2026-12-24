@@ -182,7 +182,7 @@ input[type=checkbox]:focus{box-shadow:0 0 0 3px var(--accent-bg)}
 .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
 .form-grid .full,.form-grid .form-error,.form-grid .form-actions{grid-column:1/-1}
 .form-actions{display:flex;gap:10px;margin-top:4px}
-.form-error{color:var(--red);font-size:12.5px;min-height:18px}
+.form-error{color:var(--red);font-size:12.5px;min-height:18px;white-space:pre-wrap;unicode-bidi:plaintext;max-height:35vh;overflow:auto;overflow-wrap:anywhere}
 .form-ok{color:var(--green);font-size:12.5px}
 .stack{display:grid;gap:16px;max-width:560px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}

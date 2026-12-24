@@ -18,7 +18,13 @@ ask_tunnel_settings(){ # exit: the tunnel is defined here
   ask TUNNEL_PORT "Tunnel port" "${default:-3080}"
   valid_port "$TUNNEL_PORT" || die "Invalid port."
   ask PORTS "Service ports to expose on the relay (e.g. 8443,2096)" "$(state_get PORTS)"
-  SPEC="$(py pairing.py new "$MODE" "$TRANSPORT" "$RELAY_IP" "$EXIT_IP" "$TUNNEL_PORT" "$PORTS" <<<"$previous")" || die "Invalid tunnel settings."
+  UDP=no
+  if [[ "$MODE" == reverse && "$TRANSPORT" != udp ]]; then
+    default=n; [[ -z "$previous" || "$(py pairing.py get udp <<<"$previous")" != yes ]] || default=y
+    ask UDP_PORTS "Forward UDP on these ports too? Needed for OpenVPN over UDP (y/N)" "$default"
+    [[ ! "$UDP_PORTS" =~ ^([yY]|yes)$ ]] || UDP=yes
+  fi
+  SPEC="$(py pairing.py new "$MODE" "$TRANSPORT" "$RELAY_IP" "$EXIT_IP" "$TUNNEL_PORT" "$PORTS" "$UDP" <<<"$previous")" || die "Invalid tunnel settings."
 }
 
 read_pairing_token(){ # relay: the tunnel settings come from the token
@@ -54,7 +60,10 @@ open_firewall(){
     fw_allow 80/tcp
     fw_allow "$HTTPS_PORT/tcp"
     [[ "$MODE" == direct ]] || fw_tunnel_port "$EXIT_IP"
-    for range in $(py pairing.py ranges <<<"$SPEC"); do fw_allow "$range/tcp"; done
+    for range in $(py pairing.py ranges <<<"$SPEC"); do
+      fw_allow "$range/tcp"
+      [[ "$(py pairing.py get udp <<<"$SPEC")" != yes ]] || fw_allow "$range/udp"
+    done
   elif [[ "$MODE" == direct ]]; then
     fw_tunnel_port "$RELAY_IP"
     [[ "$TRANSPORT" == pck ]] || fw_allow in on bp0

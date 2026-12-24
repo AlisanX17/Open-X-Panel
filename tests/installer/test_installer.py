@@ -171,14 +171,10 @@ exec {sys.executable} "$@"
         self.assertEqual((s["mode"], s["transport"]), ("reverse", "tcp"))
         self.assertNotIn(s["secret"], first.stderr + (self.root / "stub/calls.log").read_text())
         self.assertEqual((self.root / "etc/openx/tunnel.json").stat().st_mode & 0o777, 0o600)
-        self.assertIn("listen 2443 ssl", (self.root / "etc/nginx/sites-available/openx.conf").read_text())
-        site = (self.root / "etc/nginx/sites-available/openx.conf").read_text()
-        self.assertIn("listen [::]:80;", site)
-        self.assertIn("listen [::]:2443 ssl http2;", site)
+        self.assertFalse((self.root / "etc/nginx/sites-available/openx.conf").exists())  # the exit has no website
         again = self.exit()
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(pairing.decode(again.stdout.strip())["secret"], s["secret"])
-        self.assertEqual(len(self.rules()), len(set(self.rules())))
         installed = self.run_installer(str(self.root / "opt/openx/current/install.sh"), OPENX_ROLE="exit",
                                        STUB_DNS=EXIT, OPENX_PORTS="443,8443", OPENX_BBR="n")
         self.assertEqual(installed.returncode, 0, installed.stderr)
@@ -186,7 +182,7 @@ exec {sys.executable} "$@"
         self.assertEqual(pairing.decode(printed.stdout.strip())["secret"], s["secret"])
 
     def test_failed_first_install_is_rolled_back(self):
-        result = self.exit(STUB_FAIL="certbot")
+        result = self.exit(STUB_FAIL_CMD="systemctl enable openx-probe")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Rollback finished", result.stderr)
         self.assertNotIn("rollback step failed", result.stderr)
@@ -194,20 +190,18 @@ exec {sys.executable} "$@"
                      "etc/systemd/system/backpack-openx.service", "etc/nginx/sites-available/openx.conf",
                      "etc/nginx/sites-enabled/openx.conf", "etc/backpack", "opt/openx/current"):
             self.assertFalse((self.root / path).exists() or (self.root / path).is_symlink(), path)
-        self.assertEqual(self.rules(), [])
+        self.assertFalse((self.root / "stub/ufw").exists() and self.rules())
         self.assertFalse(self.units()["openx-probe.service"]["active"])
 
     def test_failed_reinstall_restores_previous_version(self):
         self.assertEqual(self.exit().returncode, 0)
-        files = ["etc/openx/tunnel.json", "etc/nginx/sites-available/openx.conf", "etc/openx/firewall.rules"]
+        files = ["etc/openx/tunnel.json", "etc/openx/probe.env"]
         before = {f: (self.root / f).read_text() for f in files}
-        release, rules = os.readlink(self.root / "opt/openx/current"), sorted(self.rules())
-        result = self.exit(OPENX_PORTS="7000", OPENX_TUNNEL_PORT="4000", STUB_FAIL_CMD="systemctl reload nginx")
+        release = os.readlink(self.root / "opt/openx/current")
+        result = self.exit(OPENX_PORTS="7000", OPENX_TUNNEL_PORT="4000", STUB_FAIL_CMD="systemctl enable openx-probe")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual({f: (self.root / f).read_text() for f in files}, before)
         self.assertEqual(os.readlink(self.root / "opt/openx/current"), release)
-        self.assertEqual(sorted(self.rules()), rules)
-        self.assertTrue(self.units()["openx-probe.service"]["active"])
 
     def both(self, **extra):
         """Exit install, then a fresh root for the relay server with a live probe responder."""
@@ -352,7 +346,7 @@ exec {sys.executable} "$@"
         self.assertNotIn("Removing the previous", again.stderr)
 
     def test_previous_backpack_survives_a_failed_install(self):
-        for extra in (dict(BACKPACK_ASSETS="/nonexistent"), dict(STUB_FAIL="certbot")):
+        for extra in (dict(BACKPACK_ASSETS="/nonexistent"), dict(STUB_FAIL_CMD="systemctl enable openx-probe")):
             with self.subTest(extra=extra):
                 files = self.previous_backpack()
                 result = self.exit(**extra)

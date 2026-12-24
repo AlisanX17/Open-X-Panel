@@ -294,8 +294,11 @@ def op_revoke(name):
         if client_exists(name):
             easyrsa("revoke", name)
             easyrsa("--days=" + CERT_DAYS, "gen-crl")
-            shutil.copyfile(pki("crl.pem"), os.path.join(OVPN_DIR, "crl.pem"))
-            os.chmod(os.path.join(OVPN_DIR, "crl.pem"), 0o644)
+            # replace atomically: OpenVPN may read it at any moment
+            fresh = os.path.join(OVPN_DIR, "crl.pem.new")
+            shutil.copyfile(pki("crl.pem"), fresh)
+            os.chmod(fresh, 0o644)
+            os.replace(fresh, os.path.join(OVPN_DIR, "crl.pem"))
     try:
         os.remove(ccd_path(name))
     except FileNotFoundError:

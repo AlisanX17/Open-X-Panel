@@ -56,8 +56,8 @@ done
 [[ "$STAGE_DIR" == /tmp/openx-remote-stage-* && -s "$STAGE_DIR/openx-agent.py" && -s "$STAGE_DIR/remote-rpc.py" && -s "$STAGE_DIR/uninstall-remote-openvpn.sh" ]] || { echo "Agent staging files missing."; exit 3; }
 if [[ -e /etc/sysctl.d/99-openx-remote-vpn.conf ]]; then echo "Open-X forwarding config already exists."; exit 3; fi
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y openvpn easy-rsa iptables python3 iproute2 curl openssl
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y openvpn easy-rsa iptables python3 iproute2 curl openssl
 if [[ -z "$PUBLIC_IP" ]]; then PUBLIC_IP="$(curl -4fsS --connect-timeout 5 --max-time 10 https://api.ipify.org)"; fi
 [[ "$PUBLIC_IP" =~ ^[0-9.]+$ ]] || { echo "public IPv4 detection failed"; exit 5; }
 
@@ -138,14 +138,16 @@ persist-tun
 user nobody
 group nogroup
 management 127.0.0.1 ${MGMT_PORT} ${MGMT_PW}
-management-client-user root
-management-client-group root
 client-config-dir ${OVPN_DIR}/ccd
 status ${STATE_DIR}/status.log
 verb 3
 EOF
 install -d -m 755 "$OVPN_DIR/ccd"
 chmod 600 "$OVPN_DIR/server.conf"
+# OpenVPN runs as nobody after start: it must still reach crl.pem and ccd/ (revoke, disable)
+chmod 711 "$OVPN_DIR"
+chmod 755 "$OVPN_DIR/ccd"
+chmod o+x /etc/openvpn /etc/openvpn/server
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-openx-remote-vpn.conf
 # Insert our own copies even if identical rules pre-exist; the uninstaller removes
@@ -164,8 +166,7 @@ Type=simple
 ExecStart=/usr/sbin/openvpn --config ${OVPN_DIR}/server.conf
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_IPC_LOCK CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_SYS_CHROOT CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
 NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
@@ -220,9 +221,10 @@ p.chmod(0o600)
 PY
 systemctl daemon-reload
 systemctl enable --now openx-remote-vpn-firewall.service openx-remote-openvpn.service openx-remote-agent.service
-systemctl is-active --quiet openx-remote-openvpn.service
-systemctl is-active --quiet openx-remote-agent.service
-sleep 1
+sleep 4  # a bad start shows up a moment later, not immediately
+for unit in openx-remote-openvpn.service openx-remote-agent.service; do
+  systemctl is-active --quiet "$unit" || { journalctl -u "$unit" -n 15 --no-pager >&2 || true; echo "$unit did not stay running" >&2; exit 7; }
+done
 echo "OPENX_REMOTE_VPN_READY"
 rm -rf "$STAGE_DIR"
 CREATED=0

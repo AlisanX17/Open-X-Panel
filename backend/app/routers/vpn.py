@@ -303,6 +303,11 @@ def download_config(user_id: int, request: Request, admin: dict = Depends(curren
         row = _get(db, user_id)
     text = _agent(agent_client.call_for, row["server_id"],
                   "GET", f"/clients/{row['username']}/ovpn", raw=True)
+    with tx(False) as db:
+        server = db.execute("SELECT public_host,public_port FROM vpn_servers WHERE id=?", (row["server_id"],)).fetchone()
+    if server and server["public_host"]:  # users connect to the Iran end of the tunnel
+        remote = f"remote {server['public_host']} {server['public_port']}"
+        text = re.sub(r"(?m)^remote[ \t]+\S+[ \t]+\d+[^\r\n]*", lambda _: remote, text)
     with tx() as db:
         audit(db, admin["username"], "vpn_config_downloaded", row["username"], client_ip(request))
     return Response(content=text, media_type="application/x-openvpn-profile",
@@ -491,7 +496,7 @@ def delete_remote_server(server_id: int, request: Request, admin: dict = Depends
     except backpack_client.BackpackError as exc:
         raise HTTPException(502, str(exc)) from exc
     with tx() as db:
-        db.execute("UPDATE vpn_servers SET status='stopped',remote_node_id=NULL,deleted_at=?,updated_at=? WHERE id=?",
+        db.execute("UPDATE vpn_servers SET status='stopped',remote_node_id=NULL,public_host='',public_port=0,deleted_at=?,updated_at=? WHERE id=?",
                    (now_iso(), now_iso(), server_id))
         worker.SERVER_STATES.pop(int(server_id), None)
         audit(db, admin["username"], "remote_vpn_server_removed",
@@ -504,7 +509,7 @@ def list_servers(admin: dict = Depends(current_admin)):
     with tx(False) as db:
         rows = db.execute("""
             SELECT s.id, s.name, s.description, s.port, s.protocol,
-                   s.subnet, s.status, s.created_at, s.remote_node_id,
+                   s.subnet, s.status, s.created_at, s.remote_node_id, s.public_host, s.public_port,
                    (SELECT COUNT(*) FROM vpn_users u
                     WHERE u.server_id=s.id AND u.deleted_at IS NULL) AS users
             FROM vpn_servers s

@@ -52,6 +52,8 @@ elif name == "getent":
 elif name == "curl":
     if any("codeload.github.com" in a for a in args): sys.stdout.buffer.write(Path(os.environ["STUB_TARBALL"]).read_bytes())
     elif "-o" in args: Path(args[args.index("-o") + 1]).write_text("true\n")
+    elif "/.well-known/acme-challenge/" in args[-1]:  # stand-in for Nginx serving the webroot
+        print((ROOT / "var/www/openx-acme" / args[-1].split("127.0.0.1/", 1)[1]).read_text(), end="")
     else: print('{"status":"ok"}')
 elif name == "id":
     print(10001)

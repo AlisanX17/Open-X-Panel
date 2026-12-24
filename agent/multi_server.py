@@ -81,6 +81,8 @@ def create_server(server_id, name, port, protocol, subnet):
         raise ValueError("Port is already in use")
 
     INSTANCE_ROOT.mkdir(parents=True, exist_ok=True)
+    for parent in (INSTANCE_ROOT.parent, INSTANCE_ROOT):  # traversable after OpenVPN drops root
+        parent.chmod(parent.stat().st_mode | 0o111)
     AGENT_ROOT.mkdir(parents=True, exist_ok=True)
     STATE_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -110,7 +112,11 @@ def create_server(server_id, name, port, protocol, subnet):
         (conf_dir / "mgmt.pw").write_text(secrets.token_urlsafe(32) + "\n")
         run(["./easyrsa", "gen-crl"], cwd=easyrsa)
         shutil.copy2(easyrsa / "pki/crl.pem", conf_dir / "crl.pem")
-        (conf_dir / "ccd").mkdir(mode=0o700)
+        (conf_dir / "ccd").mkdir()
+        # OpenVPN runs as nobody after start: it must still reach crl.pem and ccd/
+        (conf_dir / "ccd").chmod(0o755)
+        (conf_dir / "crl.pem").chmod(0o644)
+        conf_dir.chmod(0o711)
 
         client_proto = "udp" if protocol == "udp" else "tcp-client"
         (conf_dir / "client-common.txt").write_text(
@@ -165,8 +171,6 @@ persist-tun
 user nobody
 group nogroup
 management 127.0.0.1 {mgmt_port} {conf_dir}/mgmt.pw
-management-client-user nobody
-management-client-group nogroup
 client-config-dir {conf_dir}/ccd
 status {state_dir}/status.log
 verb 3
@@ -186,8 +190,7 @@ WorkingDirectory={conf_dir}
 ExecStart={OPENVPN_BIN} --config {config_file}
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_IPC_LOCK CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_SYS_CHROOT CAP_DAC_OVERRIDE CAP_AUDIT_WRITE
 NoNewPrivileges=true
 
 [Install]

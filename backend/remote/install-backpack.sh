@@ -13,6 +13,9 @@ if [[ -z "${BACKPACK_REPLACE:-}" ]] && command -v backpack >/dev/null 2>&1; then
   backpack version --json 2>/dev/null | grep -qF "$VERSION" || { echo "another BackPack version is installed; left untouched" >&2; exit 3; }
   exit 0
 fi
+for tool in tar sha256sum awk; do command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 6; }; done
+# exit 2 = "cannot download": the panel then sends the archive itself
+if [[ -z "${BACKPACK_ASSETS:-}" ]] && ! command -v curl >/dev/null 2>&1; then echo "curl is not installed" >&2; exit 2; fi
 asset="backpack_linux_$arch.tar.gz"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -20,7 +23,7 @@ for file in "$asset" SHA256SUMS; do
   if [[ -n "${BACKPACK_ASSETS:-}" ]]; then cp "$BACKPACK_ASSETS/$file" "$tmp/$file"
   else
     url="https://github.com/AminMGMT/BackPack/releases/download/$VERSION/$file"
-    curl -fsSL --proto '=https' --retry 3 -o "$tmp/$file" "$url" || { echo "download failed: $url" >&2; exit 2; }
+    curl -fsSL --proto '=https' --connect-timeout 15 --max-time 180 --retry 2 -o "$tmp/$file" "$url" || { echo "download failed: $url" >&2; exit 2; }
   fi
 done
 (cd "$tmp" && awk -v a="$asset" '$2==a || $2=="*"a' SHA256SUMS >check && [[ -s check ]] && sha256sum -c --quiet check) \
