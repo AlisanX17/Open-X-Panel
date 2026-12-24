@@ -54,7 +54,7 @@ class Units(unittest.TestCase):
                 pairing.decode(bad, now=when)
 
     def test_rejects_unsafe_input(self):
-        for ports in ("", "0", "70000", "80;rm", "10-5", "443,443", "1-9000", "3080"):
+        for ports in ("0", "70000", "80;rm", "10-5", "443,443", "1-9000", "3080"):
             with self.subTest(ports=ports), self.assertRaises(pairing.PairingError):
                 spec(ports=ports)
         with self.assertRaises(pairing.PairingError):
@@ -185,6 +185,7 @@ exec {sys.executable} "$@"
         self.assertEqual((s["mode"], s["transport"]), ("reverse", "tcp"))
         self.assertNotIn(s["secret"], first.stderr + (self.root / "stub/calls.log").read_text())
         self.assertEqual((self.root / "etc/openx/tunnel.json").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads((self.root / "etc/openx/tunnel.json").read_text())["ports"], [])
         self.assertFalse((self.root / "etc/nginx/sites-available/openx.conf").exists())
         again = self.exit()
         self.assertEqual(again.returncode, 0, again.stderr)
@@ -440,6 +441,29 @@ exec {sys.executable} "$@"
         self.assertIn('carrier = "pck"', (self.root / "etc/backpack/openx.toml").read_text())
         self.assertTrue(self.units()["openx-tunnel.service"]["active"])
         self.assertIn(f"from {RELAY} to any port 3080 proto tcp", self.rules())
+
+    def test_exit_tunnel_menu_uses_numeric_choices_and_no_manual_forward_prompt(self):
+        env = dict(os.environ, PATH=f"{self.root}/bin:{os.environ['PATH']}", OPENX_ROOT=str(self.root),
+                   OPENX_ROLE="2", OPENX_RELAY_IP=RELAY, OPENX_EXIT_IP=EXIT, OPENX_MODE="1",
+                   OPENX_TRANSPORT="1", OPENX_TUNNEL_PORT="5090", OPENX_PORTS="1194=52070",
+                   OPENX_BBR="n", OPENX_NONINTERACTIVE="1", BACKPACK_ASSETS=str(self.root / "release"),
+                   STUB_DNS=EXIT)
+        result = subprocess.run(["bash", str(REPO / "install.sh")], env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        token = result.stdout.strip()
+        parsed = pairing.decode(token)
+        self.assertEqual((parsed["mode"], parsed["transport"], parsed["tunnel_port"]), ("reverse", "tcp", 5090))
+        self.assertEqual(parsed["ports"], [])
+        self.assertNotIn("Service ports to expose", result.stderr)
+
+    def test_relay_drops_legacy_forward_mapping_that_collides_with_local_openvpn(self):
+        token = self.both()
+        legacy = pairing.decode(token)
+        legacy["ports"] = ["1194=52070"]
+        result = self.relay(pairing.encode(legacy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = json.loads((self.root / "etc/openx/tunnel.json").read_text())
+        self.assertEqual(saved["ports"], [])
 
 
 if __name__ == "__main__":

@@ -1,25 +1,45 @@
 # shellcheck shell=bash
 # The one installation flow. ROLE (relay|exit) only decides the steps that really differ.
 
+installer_header(){
+  printf '\n\033[1;36m╭──────────────────────────────────────────╮\n│       Open X Panel  ·  guided setup       │\n╰──────────────────────────────────────────╯\033[0m\n\n' >&2
+}
+
 ask_tunnel_settings(){ # exit: the tunnel is defined here
   local list default previous=""
   if [[ -f "$SPEC_FILE" && -z "${OPENX_ROTATE_TOKEN:-}" ]]; then previous="$(cat "$SPEC_FILE")"; fi
 
-  default=reverse; [[ -z "$previous" ]] || default="$(py pairing.py get mode <<<"$previous")"
-  ask MODE "Tunnel mode: reverse (exit dials relay) or direct (relay dials exit)" "$default"
+  default=1; [[ -z "$previous" || "$(py pairing.py get mode <<<"$previous")" != direct ]] || default=2
+  printf '\nTunnel direction:\n  1) Reverse — Exit connects to Relay (recommended behind NAT)\n  2) Direct — Relay connects to Exit\n' >&2
+  ask MODE "Choose 1 or 2" "$default"
   case "$MODE" in
-    reverse) list="tcp tcpmux stealth pck ws wsmux kcp quic udp xdi"; default=tcp ;;
-    direct)  list="pck xdi sni"; default=pck ;;
-    *) die "Mode must be reverse or direct." ;;
+    1|reverse) MODE=reverse; list="1 tcp (recommended)  2 tcpmux  3 stealth  4 udp  5 pck  6 ws  7 wsmux  8 kcp  9 quic  10 xdi" ;;
+    2|direct) MODE=direct; list="1 pck (recommended)  2 xdi  3 sni" ;;
+    *) die "Choose 1 or 2." ;;
   esac
-  if [[ -n "$previous" && "$(py pairing.py get mode <<<"$previous")" == "$MODE" ]]; then default="$(py pairing.py get transport <<<"$previous")"; fi
-  ask TRANSPORT "Transport ($list)" "$default"
-  [[ " $list " == *" $TRANSPORT "* ]] || die "Unsupported transport."
+  default=1
+  if [[ -n "$previous" && "$(py pairing.py get mode <<<"$previous")" == "$MODE" ]]; then
+    case "$(py pairing.py get transport <<<"$previous")" in
+      tcp) default=1 ;; tcpmux) default=2 ;; stealth) default=3 ;; udp) default=4 ;;
+      pck) [[ "$MODE" == direct ]] && default=1 || default=5 ;;
+      ws) default=6 ;; wsmux) default=7 ;; kcp) default=8 ;; quic) default=9 ;; xdi) [[ "$MODE" == direct ]] && default=2 || default=10 ;;
+      sni) default=3 ;;
+    esac
+  fi
+  printf '\nTransport:\n  %s\n' "$list" >&2
+  ask TRANSPORT "Choose a number" "$default"
+  if [[ "$MODE" == reverse ]]; then
+    case "$TRANSPORT" in 1|tcp) TRANSPORT=tcp ;; 2|tcpmux) TRANSPORT=tcpmux ;; 3|stealth) TRANSPORT=stealth ;; 4|udp) TRANSPORT=udp ;; 5|pck) TRANSPORT=pck ;; 6|ws) TRANSPORT=ws ;; 7|wsmux) TRANSPORT=wsmux ;; 8|kcp) TRANSPORT=kcp ;; 9|quic) TRANSPORT=quic ;; 10|xdi) TRANSPORT=xdi ;; *) die "Choose a listed transport number." ;; esac
+  else
+    case "$TRANSPORT" in 1|pck) TRANSPORT=pck ;; 2|xdi) TRANSPORT=xdi ;; 3|sni) TRANSPORT=sni ;; *) die "Choose a listed transport number." ;; esac
+  fi
   default="$(state_get TUNNEL_PORT)"
   ask TUNNEL_PORT "Tunnel port" "${default:-3080}"
   valid_port "$TUNNEL_PORT" || die "Invalid port."
-  ask PORTS "Service ports to expose on the relay (e.g. 8443,2096)" "$(state_get PORTS)"
-  SPEC="$(py pairing.py new "$MODE" "$TRANSPORT" "$RELAY_IP" "$EXIT_IP" "$TUNNEL_PORT" "$PORTS" <<<"$previous")" || die "Invalid tunnel settings."
+  # OpenVPN runs locally on the relay. Do not ask BackPack to bind that same service port;
+  # its built-in probe mapping is enough to verify the tunnel end to end.
+  PORTS=""
+  SPEC="$(py pairing.py new "$MODE" "$TRANSPORT" "$RELAY_IP" "$EXIT_IP" "$TUNNEL_PORT" "" <<<"$previous")" || die "Invalid tunnel settings."
 }
 
 read_pairing_token(){ # relay: the tunnel settings come from the token
@@ -30,11 +50,14 @@ read_pairing_token(){ # relay: the tunnel settings come from the token
   if [[ -n "$token" ]]; then SPEC="$(py pairing.py decode <<<"$token")" || die "Pairing token rejected."
   elif [[ -f "$SPEC_FILE" ]]; then SPEC="$(cat "$SPEC_FILE")"
   else die "A pairing token is required. Install the exit server first."; fi
+  # Older pairing tokens carried arbitrary service forwards. Drop them on the relay:
+  # local OpenVPN owns its listener and BackPack uses only the private health probe.
+  SPEC="$(py pairing.py relay <<<"$SPEC")" || die "Pairing settings are invalid."
   [[ "$(py pairing.py get relay_ip <<<"$SPEC")" == "$RELAY_IP" && "$(py pairing.py get exit_ip <<<"$SPEC")" == "$EXIT_IP" ]] \
     || die "The IP addresses do not match the ones inside the token."
   MODE="$(py pairing.py get mode <<<"$SPEC")"; TRANSPORT="$(py pairing.py get transport <<<"$SPEC")"
   TUNNEL_PORT="$(py pairing.py get tunnel_port <<<"$SPEC")"; PORTS="$(py pairing.py get ports <<<"$SPEC")"
-  say "Detected from token: $MODE / $TRANSPORT, tunnel port $TUNNEL_PORT, forwarded ports: $PORTS"
+  say "Detected from token: $MODE / $TRANSPORT, tunnel port $TUNNEL_PORT"
 }
 
 check_ports(){
@@ -42,9 +65,10 @@ check_ports(){
   if [[ "$ROLE" == relay ]]; then
     ask_https_port
     check_reserved_ports "$web $HTTPS_PORT $api" "$web $HTTPS_PORT $api"
+    [[ "$MODE" != reverse ]] || check_tunnel_listener_port "$TRANSPORT" "$TUNNEL_PORT"
     return
   fi
-  if [[ "$MODE" == direct ]]; then check_reserved_ports "$web" ""
+  if [[ "$MODE" == direct ]]; then check_reserved_ports "$web" ""; check_tunnel_listener_port "$TRANSPORT" "$TUNNEL_PORT"
   else check_reserved_ports "" ""; fi
 }
 
@@ -73,19 +97,21 @@ verify_tunnel(){
 finish_message(){
   local suffix=""
   if [[ "$ROLE" == exit ]]; then
-    say "Exit server is ready. The tunnel itself is verified when you install the relay."
+    say "Exit server is ready. Relay must accept $TRANSPORT/$TUNNEL_PORT; the end-to-end check runs during Relay setup."
     print_token
     return
   fi
   [[ "$HTTPS_PORT" == 443 ]] || suffix=":$HTTPS_PORT"
   if [[ -f "$LEGACY/docker-compose.yml" ]]; then warn "The old containers were not touched. After checking the data, remove them yourself."; fi
   say "Installed. Panel: https://$DOMAIN$suffix"
+  say "BackPack tunnel: $TRANSPORT/$TUNNEL_PORT. OpenVPN client port: $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT."
   say "OpenVPN server is ready on $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT; allow that port in the VPS and provider firewalls."
   if [[ "${GENERATED:-no}" == yes ]]; then printf '  Admin: %s\n  Password (shown once): %s\n' "$ADMIN_USER" "$ADMIN_PASS" >&2; fi
 }
 
 run_install(){
   local -a packages=(ca-certificates curl openssl iproute2 iptables python3)
+  installer_header
   ask_ips
   [[ "$ROLE" != relay ]] || read_pairing_token
   if [[ "$ROLE" == relay ]]; then ask_domain; else DOMAIN="" EMAIL=""; fi

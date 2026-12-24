@@ -26,7 +26,7 @@ ask_ips(){
   ip -4 -o addr show 2>/dev/null | grep -qF " $SELF_IP/" || warn "$SELF_IP is not on a local interface (fine behind 1:1 NAT)."
 }
 
-ask_bbr(){ WANT_BBR=no; if confirm BBR "Enable BBR congestion control?"; then WANT_BBR=yes; fi; }
+ask_bbr(){ WANT_BBR=yes; } # apply automatically when the running kernel supports it
 
 apply_bbr(){
   [[ "$WANT_BBR" == yes ]] || return 0

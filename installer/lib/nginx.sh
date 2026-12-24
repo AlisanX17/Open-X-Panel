@@ -8,7 +8,7 @@ OLD_LINK="$R/etc/nginx/sites-enabled/open-x-panel" # site of the former Docker i
 ask_domain(){
   ask DOMAIN "Domain for the panel on this relay server (used for HTTPS)" "$(state_get DOMAIN)"
   valid_domain "$DOMAIN" || die "Invalid domain."
-  ask EMAIL "Let's Encrypt email (optional)" ""
+  EMAIL=""
 }
 
 check_dns(){

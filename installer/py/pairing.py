@@ -40,8 +40,10 @@ def port(value) -> int:
 
 
 def parse_ports(text) -> list[str]:
-    """'443, 8443=2096, 2000-2010' -> validated list of BackPack mappings."""
+    """Validate optional BackPack service mappings. The tunnel health probe is always automatic."""
     items = text if isinstance(text, list) else [x.strip() for x in str(text).split(",") if x.strip()]
+    if not items:
+        return []
     seen: set[int] = set()
     for item in items:
         m = PORT_RE.match(str(item))
@@ -56,8 +58,6 @@ def parse_ports(text) -> list[str]:
         if span & seen:
             raise PairingError(f"port listed twice: {item!r}")
         seen |= span
-    if not items:
-        raise PairingError("at least one forwarded port is required")
     return items
 
 
@@ -147,6 +147,10 @@ def main(argv: list[str]) -> int:
             print(encode(json.load(sys.stdin)))
         elif cmd == "decode":
             print(json.dumps(decode(sys.stdin.read())))
+        elif cmd == "relay":
+            spec = validate(json.load(sys.stdin))
+            spec["ports"] = []
+            print(json.dumps(spec, sort_keys=True))
         elif cmd == "get":
             value = json.load(sys.stdin)[argv[1]]
             print(",".join(value) if isinstance(value, list) else value)

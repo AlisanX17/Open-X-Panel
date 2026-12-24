@@ -16,6 +16,13 @@ check_reserved_ports(){ # check_reserved_ports TUNNEL_RESERVED FORWARD_RESERVED 
   done
 }
 
+check_tunnel_listener_port(){ # check the host that accepts the tunnel before BackPack reports a vague bind error
+  local transport="$1" port="$2" scan="-lntp" listeners
+  case "$transport" in udp|kcp|quic) scan="-lunp" ;; xdi) return 0 ;; esac
+  listeners="$(ss -H "$scan" "sport = :$port" 2>/dev/null || true)"
+  [[ -z "$listeners" ]] || die "Tunnel port $port is already used by another listener: ${listeners//$'\n'/; }. Choose a free tunnel port."
+}
+
 ask_https_port(){ # 443, unless the forwarded services need it
   local default p; default="$(state_get HTTPS_PORT)"
   if [[ -z "$default" ]]; then

@@ -10,7 +10,7 @@ Open X روی Ubuntu 22.04 و 24.04 به‌صورت native نصب می‌شود.
 curl -fsSL https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/install.sh | sudo bash
 ```
 
-IP عمومی relay و exit، حالت و پروتکل تونل، پورت تونل و پورت‌های سرویس را وارد کن. exit دامنه، HTTPS یا گواهی SSL نمی‌خواهد. در پایان pairing token را محرمانه نگه دار.
+IP عمومی relay و exit، جهت تونل و انتقال را با گزینه‌های شماره‌دار انتخاب کن و پورت تونل را وارد کن. نصب‌کننده نگاشت پورت سرویس‌ها را خودش مدیریت می‌کند و پورت سرویس OpenVPN را از کاربر برای فوروارد نمی‌پرسد. exit دامنه، HTTPS یا گواهی SSL نمی‌خواهد. در پایان pairing token را محرمانه نگه دار.
 
 ## نصب relay و پنل
 
@@ -20,7 +20,7 @@ IP عمومی relay و exit، حالت و پروتکل تونل، پورت تو�
 
 ### نصب OpenVPN روی relay
 
-در نصب relay، نصب‌کننده اسکریپت مخزن [aminiyt1/openvpn-install](https://github.com/aminiyt1/openvpn-install) را به‌صورت موقت از GitHub می‌گیرد و با ورودی مستقیم ترمینال اجرا می‌کند. promptهای همان اسکریپت را برای پروتکل، پورت، DNS و اولین کاربر پاسخ بده. بعد از آن نصب‌کننده رابط مدیریت OpenVPN را فقط روی `127.0.0.1` فعال می‌کند، Agent پنل را تنظیم می‌کند و پورت، پروتکل و subnet خوانده‌شده از `server.conf` را در پنل ثبت می‌کند.
+در نصب relay، نصب‌کننده اسکریپت مخزن [aminiyt1/openvpn-install](https://github.com/aminiyt1/openvpn-install) را به‌صورت موقت از GitHub می‌گیرد و با ورودی مستقیم ترمینال اجرا می‌کند. promptهای همان اسکریپت را برای پروتکل، پورت، DNS و اولین کاربر پاسخ بده. بعد از آن نصب‌کننده رابط مدیریت OpenVPN را فقط روی `127.0.0.1` فعال می‌کند، Agent پنل را تنظیم می‌کند و پورت، پروتکل و subnet خوانده‌شده از `server.conf` را در پنل ثبت می‌کند. BackPack فقط مسیر probe خودکار را به‌کار می‌برد و پورت OpenVPN محلی Relay را برای فوروارد bind نمی‌کند.
 
 در نصب مجدد، اگر `server.conf` و Easy-RSA از قبل موجود باشند، اسکریپت upstream دوباره اجرا نمی‌شود. اگر نصب متوقف شد، لاگ را با `journalctl -u openvpn-server@server -n 80 --no-pager` ببین؛ سرویس باید `active` باشد. تنظیمات OpenVPN در `/etc/openvpn/server/server.conf` و فایل رمز management با مجوز `600` در `/etc/openvpn/server/mgmt.pw` قرار دارند.
 
@@ -31,7 +31,7 @@ IP عمومی relay و exit، حالت و پروتکل تونل، پورت تو�
 | Relay | TCP 80 | اعتبارسنجی و تمدید خودکار گواهی HTTP-01 |
 | Relay | TCP پورت HTTPS انتخاب‌شده | دسترسی به پنل |
 | Relay | پورت و پروتکل انتخاب‌شده در نصب OpenVPN | اتصال کاربران به VPN |
-| Relay | پورت‌های تونل و سرویس انتخاب‌شده | اتصال تونل |
+| Relay | پورت تونل داخل token | اتصال تونل |
 | Exit | پورت تونل طبق حالت و پروتکل | ارتباط با relay |
 | هر دو | TCP 22 | SSH |
 

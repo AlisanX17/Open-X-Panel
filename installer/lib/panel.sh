@@ -11,13 +11,9 @@ LEGACY_KEY="$R/etc/openx-backpack/node-encryption.key"
 env_quote(){ local v="${1//\\/\\\\}"; printf '"%s"' "${v//\"/\\\"}"; }
 
 ask_admin(){
-  ADMIN_USER="" ADMIN_PASS="" GENERATED=no
+  ADMIN_USER="admin" ADMIN_PASS="" GENERATED=no
   [[ -f "$PANEL_ENV" || -f "$LEGACY/.env" ]] && return 0
-  ask ADMIN_USER "Panel admin username" admin
-  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die "Username must be 3-32 characters."
-  ask ADMIN_PASS "Admin password (empty = generate)" "" secret
-  if [[ -z "$ADMIN_PASS" ]]; then ADMIN_PASS="$(openssl rand -hex 14)"; GENERATED=yes; fi
-  ((${#ADMIN_PASS}>=14)) || die "Password must be at least 14 characters."
+  ADMIN_PASS="$(openssl rand -hex 18)"; GENERATED=yes
 }
 
 ensure_user(){
