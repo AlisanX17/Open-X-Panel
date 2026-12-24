@@ -27,6 +27,7 @@ cleanup_on_error() {
     if [[ -n "${PORT:-}" ]]; then iptables -D INPUT -p "$PROTO" --dport "$PORT" -j ACCEPT 2>/dev/null || true; fi
     if [[ -n "${SUBNET:-}" ]]; then
       iptables -D FORWARD -s "$SUBNET" -j ACCEPT 2>/dev/null || true
+      iptables -D FORWARD -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$SUBNET" ! -d "$SUBNET" -j MASQUERADE 2>/dev/null || true
     fi
     rm -rf "$OVPN_DIR" "$STATE_DIR" "$AGENT_HOME" "$STAGE_DIR"
@@ -168,6 +169,7 @@ echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-openx-remote-vpn.conf
 # exactly one copy, leaving any pre-existing rule intact.
 iptables -I INPUT 1 -p "$PROTO" --dport "$PORT" -j ACCEPT
 iptables -I FORWARD 1 -s "$SUBNET" -j ACCEPT
+iptables -I FORWARD 1 -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 iptables -t nat -I POSTROUTING 1 -s "$SUBNET" ! -d "$SUBNET" -j MASQUERADE
 
 cat > /etc/systemd/system/openx-remote-openvpn.service <<EOF
@@ -194,13 +196,14 @@ EOF
 cat > /etc/systemd/system/openx-remote-vpn-firewall.service <<EOF
 [Unit]
 Description=Open X Panel VPN firewall rules
-After=network-online.target
+After=network-online.target ufw.service
 Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p ${PROTO} --dport ${PORT} -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I INPUT 1 -p ${PROTO} --dport ${PORT} -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C FORWARD -s ${SUBNET} -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I FORWARD 1 -s ${SUBNET} -j ACCEPT'
+ExecStart=/bin/sh -c '/usr/sbin/iptables -C FORWARD -d ${SUBNET} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || /usr/sbin/iptables -I FORWARD 1 -d ${SUBNET} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -t nat -C POSTROUTING -s ${SUBNET} ! -d ${SUBNET} -j MASQUERADE 2>/dev/null || /usr/sbin/iptables -t nat -A POSTROUTING -s ${SUBNET} ! -d ${SUBNET} -j MASQUERADE'
 [Install]
 WantedBy=multi-user.target
@@ -242,7 +245,14 @@ systemctl daemon-reload
 systemctl enable --now openx-remote-vpn-firewall.service openx-remote-openvpn.service openx-remote-agent.service
 systemctl is-active --quiet openx-remote-openvpn.service
 systemctl is-active --quiet openx-remote-agent.service
-sleep 1
+# a "simple" unit counts as active before OpenVPN has bound its port: wait for the listener
+SCAN=-lnt; [[ "$PROTO" != udp ]] || SCAN=-lnu
+LISTENING=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if [[ -n "$(ss -H "$SCAN" "sport = :$PORT")" ]] && systemctl is-active --quiet openx-remote-openvpn.service; then LISTENING=1; break; fi
+  sleep 1
+done
+[[ $LISTENING -eq 1 ]] || { echo "OpenVPN is not listening on $PROTO/$PORT; see journalctl -u openx-remote-openvpn" >&2; exit 7; }
 echo "OPENX_REMOTE_VPN_READY"
 rm -rf "$STAGE_DIR"
 CREATED=0

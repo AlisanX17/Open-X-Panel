@@ -79,6 +79,10 @@ apply_tunnel(){ # apply_tunnel exit|relay   (spec JSON in $SPEC)
     done
   fi
   py tunnel.py apply "$role" <<<"$SPEC" || die "Could not create the BackPack tunnel."
+  if [[ "$mode" == reverse ]]; then
+    sleep "${OPENX_SETTLE_SECONDS:-2}"
+    systemctl is-active --quiet backpack-openx.service || die "backpack-openx.service did not stay up; see: journalctl -u backpack-openx -n 50"
+  fi
   if [[ "$mode" == direct ]]; then
     write_file "$UNITS/openx-tunnel.service" 644 <"$SRC/installer/systemd/openx-tunnel.service"
     unit_start openx-tunnel.service

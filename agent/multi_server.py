@@ -14,7 +14,7 @@ EASYRSA_SOURCE = Path("/etc/openvpn/server/easy-rsa")
 INSTANCE_ROOT = Path("/etc/openvpn/instances")
 AGENT_ROOT = Path("/etc/openx-agent/instances")
 STATE_ROOT = Path("/var/lib/openx-agent/instances")
-PUBLIC_IP = os.environ.get("OPENX_PUBLIC_IP", "141.11.0.48")
+PUBLIC_IP = os.environ.get("OPENX_PUBLIC_IP", "").strip()
 AGENT_SCRIPT = "/opt/openx-agent/openx-agent.py"
 PANEL_UID = int(os.environ.get("OPENX_SOCKET_UID", "10001"))  # user that runs the panel
 
@@ -58,6 +58,8 @@ def create_server(server_id, name, port, protocol, subnet):
     protocol = str(protocol).lower()
     network = ipaddress.ip_network(subnet, strict=True)
 
+    if not PUBLIC_IP:
+        raise ValueError("OPENX_PUBLIC_IP is not configured")
     if server_id < 2:
         raise ValueError("Server ID must be 2 or greater")
     if not 1024 <= port <= 65535 or port == 1194:
@@ -86,7 +88,9 @@ def create_server(server_id, name, port, protocol, subnet):
 
     created = []
     try:
-        conf_dir.mkdir(mode=0o700)
+        conf_dir.mkdir(mode=0o711)
+        conf_dir.chmod(0o711)
+        INSTANCE_ROOT.chmod(0o711)
         created.append(conf_dir)
         agent_dir.mkdir(mode=0o750)
         os.chown(agent_dir, 0, PANEL_UID)
@@ -110,7 +114,9 @@ def create_server(server_id, name, port, protocol, subnet):
         (conf_dir / "mgmt.pw").write_text(secrets.token_urlsafe(32) + "\n")
         run(["./easyrsa", "gen-crl"], cwd=easyrsa)
         shutil.copy2(easyrsa / "pki/crl.pem", conf_dir / "crl.pem")
-        (conf_dir / "ccd").mkdir(mode=0o700)
+        (conf_dir / "ccd").mkdir(mode=0o755)
+        (conf_dir / "ccd").chmod(0o755)
+        (conf_dir / "crl.pem").chmod(0o644)
 
         client_proto = "udp" if protocol == "udp" else "tcp-client"
         (conf_dir / "client-common.txt").write_text(
@@ -186,8 +192,8 @@ WorkingDirectory={conf_dir}
 ExecStart={OPENVPN_BIN} --config {config_file}
 Restart=on-failure
 RestartSec=3
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETGID CAP_SETUID
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 
 [Install]
@@ -227,6 +233,8 @@ WantedBy=multi-user.target
              "-p", protocol, "--dport", port, "-j", "ACCEPT"])
         run(["iptables", "-w", "5", "-I", "FORWARD", "1",
              "-s", str(network), "-j", "ACCEPT"])
+        run(["iptables", "-w", "5", "-I", "FORWARD", "1",
+             "-d", str(network), "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"])
         run(["iptables", "-w", "5", "-t", "nat", "-A", "POSTROUTING",
              "-s", str(network), "!", "-d", str(network),
              "-j", "SNAT", "--to-source", PUBLIC_IP])

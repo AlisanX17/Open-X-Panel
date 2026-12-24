@@ -42,14 +42,15 @@ main(){
   local command="${1:-}"
   case "$command" in
     --uninstall) exec bash "$SRC/uninstall.sh" "${@:2}" ;;
-    ""|token) ;;
-    *) die "Usage: install.sh [token|--uninstall]" ;;
+    ""|token|check) ;;
+    *) die "Usage: install.sh [token|check|--uninstall]" ;;
   esac
   preflight
   if [[ "$command" == token ]]; then
     [[ "$(state_get ROLE)" == exit ]] || die "Tokens are issued on the exit server."
     print_token; return
   fi
+  if [[ "$command" == check ]]; then run_check; return; fi
   install -d -m 755 "$ETC" "$STATE"
   exec 9>"$STATE/install.lock"; flock -n 9 || die "Another installation is running."
   ask_role

@@ -1,6 +1,7 @@
 """Direct SSH client for official BackPack v2 node.exec protocol."""
 import asyncio
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -200,6 +201,15 @@ async def run_agent_rpc(node_id: int, method: str, path: str, body: dict | None 
     raise BackpackError(last_error)
 
 
+def _public_ipv4(host: str) -> str:
+    """The node address is what clients must dial; empty lets the node detect it (hostname nodes)."""
+    try:
+        address = ipaddress.ip_address(host.strip())
+    except ValueError:
+        return ""
+    return str(address) if address.version == 4 and address.is_global else ""
+
+
 async def install_remote_vpn(node_id: int, name: str, port: int, protocol: str, subnet: str, blocked_ports: list[int] | None = None):
     node = _node(node_id)
     root = Path(__file__).resolve().parent.parent / "remote"
@@ -224,7 +234,7 @@ async def install_remote_vpn(node_id: int, name: str, port: int, protocol: str, 
                     await sftp.put(str(local), remote)
                     await sftp.chmod(remote, 0o700)
             blocked = ",".join(str(int(x)) for x in (blocked_ports or []))
-            args = " ".join(shlex.quote(str(x)) for x in (name, port, protocol, subnet, "", blocked, stage))
+            args = " ".join(shlex.quote(str(x)) for x in (name, port, protocol, subnet, _public_ipv4(node["host"]), blocked, stage))
             result = await conn.run("bash " + shlex.quote(files[root / "install-remote-openvpn.sh"]) + " " + args,
                                     check=False, timeout=900)
             if result.exit_status != 0:

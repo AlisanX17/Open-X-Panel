@@ -94,7 +94,23 @@ def validate(spec: dict) -> dict:
     for first, last in listen_ranges(clean["ports"]):
         if any(first <= p <= last for p in (clean["tunnel_port"], clean["probe_local"])):
             raise PairingError("a forwarded port collides with the tunnel or probe port")
+    if clean["tunnel_port"] in (clean["probe_port"], clean["probe_local"]):
+        raise PairingError("the tunnel port collides with the private health probe port")
     return clean
+
+
+def _pick(first: int, *avoid) -> int:
+    taken = {str(value) for value in avoid}
+    while True:
+        value = first + secrets.randbelow(5000)
+        if str(value) not in taken:
+            return value
+
+
+def repick(spec: dict, field: str, *avoid) -> dict:
+    """Move one private probe port away from a port that is already in use."""
+    first = {"probe_local": 20000, "probe_port": 25000}[field]
+    return validate(dict(spec, **{field: _pick(first, spec["tunnel_port"], spec[field], *avoid)}))
 
 
 def new_spec(mode, transport, relay_ip, exit_ip, tunnel_port, ports, previous: dict | None = None) -> dict:
@@ -102,8 +118,10 @@ def new_spec(mode, transport, relay_ip, exit_ip, tunnel_port, ports, previous: d
     return validate({
         "mode": mode, "transport": transport, "relay_ip": relay_ip, "exit_ip": exit_ip,
         "tunnel_port": tunnel_port, "ports": ports,
-        "probe_local": previous.get("probe_local") or 20000 + secrets.randbelow(5000),
-        "probe_port": previous.get("probe_port") or 25000 + secrets.randbelow(5000),
+        "probe_local": previous["probe_local"] if str(previous.get("probe_local", tunnel_port)) != str(tunnel_port)
+        else _pick(20000, tunnel_port),
+        "probe_port": previous["probe_port"] if str(previous.get("probe_port", tunnel_port)) != str(tunnel_port)
+        else _pick(25000, tunnel_port),
         "secret": previous.get("secret") or secrets.token_urlsafe(48),
     })
 
@@ -151,6 +169,8 @@ def main(argv: list[str]) -> int:
             spec = validate(json.load(sys.stdin))
             spec["ports"] = []
             print(json.dumps(spec, sort_keys=True))
+        elif cmd == "repick":  # args: field [ports to avoid]
+            print(json.dumps(repick(validate(json.load(sys.stdin)), *argv[1:]), sort_keys=True))
         elif cmd == "get":
             value = json.load(sys.stdin)[argv[1]]
             print(",".join(value) if isinstance(value, list) else value)

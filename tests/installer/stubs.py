@@ -53,6 +53,17 @@ elif name == "certbot":
 elif name == "ss":
     if "sport = :80" in args and os.environ.get("STUB_PORT80_BUSY") and not (STATE / "port80-released").exists():
         print('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("apache2",pid=4321,fd=4))')
+    wanted = args[-1].rsplit(":", 1)[-1]
+    proto = "udp" if "-lunp" in args else "tcp"
+    for entry in os.environ.get("STUB_LISTEN", "").split():  # e.g. tcp/3080/apache2
+        kind, number, program = entry.split("/")
+        if (kind, number) == (proto, wanted):
+            print(f'LISTEN 0 128 0.0.0.0:{number} 0.0.0.0:* users:(("{program}",pid=999,fd=3))')
+    conf = ROOT / "etc/openvpn/server/server.conf"
+    if conf.exists() and load("units", {}).get("openvpn-server@server.service", {}).get("active"):
+        words = dict(line.split()[:2] for line in conf.read_text().splitlines() if len(line.split()) > 1)
+        if (words.get("port"), words.get("proto", "")[:3]) == (wanted, proto):
+            print(f'LISTEN 0 128 0.0.0.0:{wanted} 0.0.0.0:* users:(("openvpn",pid=777,fd=5))')
 elif name == "fuser":
     if "80/tcp" in args and "-k" in args: (STATE / "port80-released").touch()
 elif name == "getent":
@@ -80,6 +91,9 @@ elif name == "backpack":
         if tunnel:
             (ROOT / "etc/backpack" / "openx.toml").write_text("reverse " + tunnel["role"])
             (ROOT / "etc/systemd/system" / "backpack-openx.service").write_text("[Service]\n")
+            units = load("units", {})
+            units["backpack-openx.service"] = {"active": True, "enabled": True}
+            save("units", units)
             if tunnel["role"] == "server" and os.environ.get("STUB_FORWARD"):
                 # stand-in for BackPack: relay the probe mapping to the "exit" responder
                 local, target = tunnel["ports"].split(",")[-1].split("=")

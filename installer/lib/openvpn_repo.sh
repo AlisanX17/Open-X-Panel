@@ -25,16 +25,69 @@ install_openvpn_from_repo(){
   fi
   [[ "$(head -n 1 "$script")" == '#!/bin/bash' ]] || die "The downloaded OpenVPN installer is not a Bash script."
   chmod 700 "$script"
+  # Answer the protocol and port prompts with the values validated before installation.
+  local line
+  for line in 'read -p "Protocol [1]: " protocol' 'read -p "Port [1194]: " port'; do
+    grep -qF -- "$line" "$script" || die "The OpenVPN installer changed its prompts; Open X cannot preselect a safe port. Nothing was installed by it."
+  done
+  sed -i -e 's/read -p "Protocol \[1\]: " protocol/protocol="$OPENX_OVPN_PROTO_CHOICE"/' \
+         -e 's/read -p "Port \[1194\]: " port/port="$OPENX_OVPN_PORT_CHOICE"/' "$script"
+  local choice=1; [[ "$VPN_PROTO" != tcp ]] || choice=2
   if { : </dev/tty; } 2>/dev/null; then input=/dev/tty; fi
   say "Starting aminiyt1/openvpn-install. Follow its prompts to choose the VPN settings and first client."
-  (umask 077; bash "$script" <"$input") || die "The upstream OpenVPN installer failed."
+  (umask 077; OPENX_OVPN_PROTO_CHOICE="$choice" OPENX_OVPN_PORT_CHOICE="$VPN_PORT" bash "$script" <"$input") || die "The upstream OpenVPN installer failed."
   [[ -f "$ovpn/server.conf" && -x "$ovpn/easy-rsa/easyrsa" ]] || die "The upstream installer finished without creating /etc/openvpn/server/server.conf and Easy-RSA."
   systemctl is-active --quiet openvpn-server@server.service || {
     warn "openvpn-server@server.service did not start. Recent service log:"
     journalctl -u openvpn-server@server.service -n 40 --no-pager >&2 || true
     die "The upstream OpenVPN installer did not leave its server service active."
   }
+  # keep the profile of the first client: it is created next to the script
+  local profile
+  for profile in "$script_dir"/*.ovpn; do
+    [[ -f "$profile" ]] || continue
+    install -d -m 700 "$STATE/ovpn"
+    write_file "$STATE/ovpn/$(basename "$profile")" 600 <"$profile"
+  done
   rm -rf -- "$script_dir"
+}
+
+# Make every profile source agree with the running server: relay address, port and protocol.
+rewrite_profile(){ # rewrite_profile FILE MODE
+  local proto="$LOCAL_VPN_PROTO"
+  [[ "$proto" != tcp ]] || proto=tcp-client
+  awk -v remote="remote $RELAY_IP $LOCAL_VPN_PORT" -v proto="proto $proto" '
+    /^</ {block = !/^<\//}
+    !block && $1=="remote" {if (!r++) print remote; next}
+    !block && $1=="proto"  {if (!p++) print proto; next}
+    {print}
+    END {if (!p) print proto; if (!r) print remote}' "$1" | write_file "$1" "$2"
+}
+
+sync_client_profiles(){
+  local conf="$R/etc/openvpn/server/server.conf" common="$R/etc/openvpn/server/client-common.txt" profile bound
+  [[ -f "$common" ]] || die "OpenVPN client-common.txt is missing; profiles cannot be generated."
+  rewrite_profile "$common" 644
+  for profile in "$STATE"/ovpn/*.ovpn; do
+    [[ ! -f "$profile" ]] || rewrite_profile "$profile" 600
+  done
+  # A server bound to a different local address would never see clients dialling RELAY_IP.
+  bound="$(awk '$1=="local" {print $2; exit}' "$conf")"
+  if [[ -n "$bound" && "$bound" != "$RELAY_IP" ]] && ip -4 -o addr show 2>/dev/null | grep -qF " $RELAY_IP/"; then
+    txn_backup "$conf"
+    sed -i "s/^local[[:space:]].*/local $RELAY_IP/" "$conf"
+    systemctl restart openvpn-server@server.service || die "Could not restart OpenVPN on $RELAY_IP."
+  fi
+}
+
+check_openvpn_listening(){
+  local try scan=-lntp
+  [[ "$LOCAL_VPN_PROTO" != udp ]] || scan=-lunp
+  for try in 1 2 3 4 5; do
+    [[ -z "$(ss -H "$scan" "sport = :$LOCAL_VPN_PORT" 2>/dev/null)" ]] || return 0
+    sleep "${OPENX_SETTLE_SECONDS:-2}"
+  done
+  die "OpenVPN is not listening on $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT; see: journalctl -u openvpn-server@server -n 50"
 }
 
 configure_openx_management(){

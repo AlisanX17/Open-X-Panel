@@ -64,12 +64,21 @@ check_ports(){
   local web="22 80" api="${OPENX_API_PORT:-8765}"
   if [[ "$ROLE" == relay ]]; then
     ask_https_port
-    check_reserved_ports "$web $HTTPS_PORT $api" "$web $HTTPS_PORT $api"
+    check_reserved_ports "$web $HTTPS_PORT $api 7505" "$web $HTTPS_PORT $api"
     [[ "$MODE" != reverse ]] || check_tunnel_listener_port "$TRANSPORT" "$TUNNEL_PORT"
+    [[ -z "$(foreign_listeners tcp "$api" app.main:app)" ]] || die "The panel API port $api is used by another program."
+    plan_vpn_endpoint
+    ensure_probe_port probe_local /etc/backpack/openx.toml "$VPN_PORT"
     return
   fi
-  if [[ "$MODE" == direct ]]; then check_reserved_ports "$web" ""; check_tunnel_listener_port "$TRANSPORT" "$TUNNEL_PORT"
-  else check_reserved_ports "" ""; fi
+  if [[ "$MODE" == direct ]]; then
+    check_reserved_ports "$web" ""
+    check_tunnel_listener_port "$TRANSPORT" "$TUNNEL_PORT"
+  else
+    # the relay will listen on this port: refuse now what the relay would refuse later
+    check_reserved_ports "$web $api 7505" ""
+  fi
+  ensure_probe_port probe_port installer/py/probe.py
 }
 
 open_firewall(){
@@ -91,7 +100,26 @@ verify_tunnel(){
   say "Testing the tunnel end to end (up to ${seconds}s)"
   if py tunnel.py verify "$seconds" <<<"$SPEC"; then say "Tunnel connected: data crossed to the exit server and back."
   elif [[ -n "${OPENX_ALLOW_UNVERIFIED:-}" ]]; then warn "Tunnel NOT verified; continuing because OPENX_ALLOW_UNVERIFIED is set."
-  else die "No answer through the tunnel. Check the exit server (openx-probe and BackPack logs) and both provider firewalls."; fi
+  else
+    command -v journalctl >/dev/null && journalctl -u "$(tunnel_unit)" -n 20 --no-pager >&2 2>/dev/null || true
+    die "No answer through the tunnel ($TRANSPORT, port $TUNNEL_PORT). Check the exit server (install.sh check) and both provider firewalls."
+  fi
+}
+
+tunnel_unit(){ if [[ "$MODE" == direct ]]; then echo openx-tunnel.service; else echo backpack-openx.service; fi; }
+
+run_check(){ # install.sh check: re-run the health test on an installed server, changing nothing
+  ROLE="$(state_get ROLE)"
+  [[ -n "$ROLE" && -f "$SPEC_FILE" ]] || die "Open X is not installed here."
+  SPEC="$(cat "$SPEC_FILE")"
+  MODE="$(py pairing.py get mode <<<"$SPEC")"; TRANSPORT="$(py pairing.py get transport <<<"$SPEC")"
+  TUNNEL_PORT="$(py pairing.py get tunnel_port <<<"$SPEC")"
+  systemctl is-active --quiet "$(tunnel_unit)" || die "$(tunnel_unit) is not running; see: journalctl -u $(tunnel_unit) -n 50"
+  if [[ "$ROLE" == relay ]]; then verify_tunnel
+  else
+    systemctl is-active --quiet openx-probe.service || die "openx-probe.service is not running."
+    say "Exit services are running. The end-to-end test runs on the relay: install.sh check"
+  fi
 }
 
 finish_message(){
@@ -105,7 +133,8 @@ finish_message(){
   if [[ -f "$LEGACY/docker-compose.yml" ]]; then warn "The old containers were not touched. After checking the data, remove them yourself."; fi
   say "Installed. Panel: https://$DOMAIN$suffix"
   say "BackPack tunnel: $TRANSPORT/$TUNNEL_PORT. OpenVPN client port: $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT."
-  say "OpenVPN server is ready on $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT; allow that port in the VPS and provider firewalls."
+  say "Allow $LOCAL_VPN_PROTO/$LOCAL_VPN_PORT in the provider firewall too (an active UFW was updated automatically)."
+  warn "VPN users leave the internet from the RELAY address. For exit-IP egress, add the exit as a VPN server in the panel."
   if [[ "${GENERATED:-no}" == yes ]]; then printf '  Admin: %s\n  Password (shown once): %s\n' "$ADMIN_USER" "$ADMIN_PASS" >&2; fi
 }
 

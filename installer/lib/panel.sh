@@ -79,6 +79,9 @@ install_agent(){
   install_openvpn_from_repo
   configure_openx_management
   read_openvpn_settings
+  sync_client_profiles
+  check_openvpn_listening
+  fw_allow "$LOCAL_VPN_PORT/$LOCAL_VPN_PROTO"
   install -d -m 700 "$R/etc/openx-agent"
   install -d -m 755 "$R/var/lib/openx-agent" "$R/var/lib/openx-agent/run" "$R/var/lib/openx-agent/instances" "$R/etc/openx-agent/instances"
   [[ -s "$token" ]] || openssl rand -hex 32 | write_file "$token" 600

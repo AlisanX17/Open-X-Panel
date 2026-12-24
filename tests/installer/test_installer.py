@@ -129,7 +129,12 @@ printf 'run\\n' >>"${OPENX_ROOT}/stub/openvpn-installer-runs"
 install -d -m 700 "$dir/easy-rsa"
 printf '#!/bin/sh\\nexit 0\\n' >"$dir/easy-rsa/easyrsa"
 chmod 700 "$dir/easy-rsa/easyrsa"
-printf 'port 1194\\nproto udp\\ndev tun\\nserver 10.8.0.0 255.255.255.0\\n' >"$dir/server.conf"
+read -p "Protocol [1]: " protocol
+read -p "Port [1194]: " port
+proto=udp; [ "$protocol" != 2 ] || proto=tcp
+printf 'port %s\\nproto %s\\ndev tun\\nserver 10.8.0.0 255.255.255.0\\n' "$port" "$proto" >"$dir/server.conf"
+printf 'client\\nproto %s\\nremote 10.0.0.5 %s\\n' "$proto" "$port" >"$dir/client-common.txt"
+cp "$dir/client-common.txt" "$(dirname "$0")/client.ovpn"
 systemctl enable --now openvpn-server@server.service
 ''')
         self.openvpn_installer.chmod(0o700)
@@ -460,6 +465,100 @@ exec {sys.executable} "$@"
         self.assertEqual(result.returncode, 0, result.stderr)
         saved = json.loads((self.root / "etc/openx/tunnel.json").read_text())
         self.assertEqual(saved["ports"], [])
+
+
+    def test_openvpn_choice_reaches_server_profiles_and_firewall(self):
+        token = self.both()
+        result = self.relay(token, OPENX_VPN_PROTO="tcp", OPENX_VPN_PORT="5555")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("etc/openvpn/server/client-common.txt", "var/lib/openx/ovpn/client.ovpn"):
+            text = (self.root / name).read_text()
+            self.assertIn(f"remote {RELAY} 5555\n", text)
+            self.assertIn("proto tcp-client\n", text)
+            self.assertNotIn("10.0.0.5", text)
+        self.assertIn("5555/tcp", self.rules())
+        self.stop_relay()
+        again = self.relay(token)  # the existing server's settings are read, not asked again
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("tcp/5555", again.stderr)
+
+    def test_invalid_openvpn_endpoint_stops_before_anything_changes(self):
+        token = self.both()
+        for extra, reason in ((dict(OPENX_VPN_PROTO="tcp", OPENX_VPN_PORT="443"), "panel HTTPS port"),
+                              (dict(OPENX_VPN_PROTO="tcp", OPENX_VPN_PORT="3080"), "tunnel listens"),
+                              (dict(OPENX_VPN_PROTO="udp", STUB_LISTEN="udp/1194/dnsmasq", OPENX_VPN_PORT="1194"), "another program"),
+                              (dict(OPENX_VPN_PROTO="sctp"), "must be udp or tcp")):
+            with self.subTest(reason=reason):
+                result = self.relay(token, **extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse((self.root / "stub/units").exists())
+
+    def test_busy_default_openvpn_port_is_skipped(self):
+        token = self.both()
+        result = self.relay(token, STUB_LISTEN="udp/1194/dnsmasq")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("port 1195", (self.root / "etc/openvpn/server/server.conf").read_text())
+
+    def test_udp_transport_opens_control_and_data_ports(self):
+        result = self.exit(OPENX_MODE="direct", OPENX_TRANSPORT="pck")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.setUp()
+        token = pairing.encode(pairing.new_spec("reverse", "udp", RELAY, EXIT, 3080, ""))
+        result = self.relay(token, OPENX_ALLOW_UNVERIFIED="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for proto in ("tcp", "udp"):
+            self.assertIn(f"from {EXIT} to any port 3080 proto {proto}", self.rules())
+
+    def test_occupied_tunnel_port_is_refused_but_our_own_listener_is_not(self):
+        options = dict(OPENX_MODE="direct", OPENX_TRANSPORT="pck")
+        busy = self.exit(STUB_LISTEN="tcp/3080/apache2", **options)
+        self.assertIn("already used", busy.stderr)
+        cmdline = self.root / "proc/999/cmdline"
+        cmdline.parent.mkdir(parents=True)
+        cmdline.write_bytes(b"/usr/local/bin/backpack\0-c\0/etc/backpack/openx.toml\0")
+        own = self.exit(STUB_LISTEN="tcp/3080/backpack", **options)
+        self.assertEqual(own.returncode, 0, own.stderr)
+
+    def test_health_check_command(self):
+        token = self.both()
+        self.assertEqual(self.relay(token).returncode, 0)
+        ok = self.run_installer("install.sh", "check")
+        self.assertIn("data crossed", ok.stderr)
+        self.stop_relay()
+        broken = self.run_installer("install.sh", "check")
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("No answer through the tunnel", broken.stderr)
+
+
+class UdpProbeAndProfiles(unittest.TestCase):
+    def test_udp_probe(self):
+        with probe.UDPServer(("127.0.0.1", 0), probe.UDPHandler) as server:
+            server.key = "k"
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.assertTrue(probe.check_udp("127.0.0.1", server.server_address[1], "k", 2))
+            self.assertFalse(probe.check_udp("127.0.0.1", server.server_address[1], "x", 2))
+            server.shutdown()
+
+    def test_probe_port_never_equals_tunnel_port(self):
+        first = spec(ports="")
+        again = pairing.new_spec("reverse", "tcp", RELAY, EXIT, first["probe_local"], "", previous=first)
+        self.assertNotEqual(again["probe_local"], again["tunnel_port"])
+
+    def test_agent_profile_follows_server_conf(self):
+        import importlib.util
+        for folder in ("backend/remote", "agent"):
+            loader = importlib.util.spec_from_file_location("openx_agent", REPO / folder / "openx-agent.py")
+            agent = importlib.util.module_from_spec(loader)
+            loader.loader.exec_module(agent)
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "server.conf").write_text("port 443\nproto tcp-server\n")
+                agent.OVPN_DIR = tmp
+                os.environ.pop("OPENX_PUBLIC_IP", None)
+                text = agent.client_profile("client\nproto udp\nremote 203.0.113.7 1194\nverb 3\n")
+                self.assertIn("remote 203.0.113.7 443", text)
+                self.assertIn("proto tcp-client", text)
+                self.assertNotIn("1194", text)
 
 
 if __name__ == "__main__":

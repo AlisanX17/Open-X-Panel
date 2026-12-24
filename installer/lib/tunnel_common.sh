@@ -16,23 +16,111 @@ check_reserved_ports(){ # check_reserved_ports TUNNEL_RESERVED FORWARD_RESERVED 
   done
 }
 
-check_tunnel_listener_port(){ # check the host that accepts the tunnel before BackPack reports a vague bind error
-  local transport="$1" port="$2" scan="-lntp" listeners
-  case "$transport" in udp|kcp|quic) scan="-lunp" ;; xdi) return 0 ;; esac
-  listeners="$(ss -H "$scan" "sport = :$port" 2>/dev/null || true)"
-  [[ -z "$listeners" ]] || die "Tunnel port $port is already used by another listener: ${listeners//$'\n'/; }. Choose a free tunnel port."
+tunnel_protos(){ # tunnel_protos TRANSPORT: what the accepting end really listens on
+  case "$1" in
+    udp) echo "tcp udp" ;; # TCP control channel plus UDP data: both must be free and open
+    kcp|quic) echo udp ;;
+    xdi) ;; # ICMP
+    *) echo tcp ;;
+  esac
 }
 
-ask_https_port(){ # 443, unless the forwarded services need it
-  local default p; default="$(state_get HTTPS_PORT)"
+# Listeners on PROTO/PORT that are not ours. OWN is a fixed string from our process command line
+# (or, for OpenVPN, the process name shown by ss), so a re-install does not trip over itself.
+foreign_listeners(){ # foreign_listeners tcp|udp PORT [OWN]
+  local scan=-lntp line pid own="${3:-}" mine
+  [[ "$1" != udp ]] || scan=-lunp
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    mine=""
+    if [[ -n "$own" ]]; then
+      [[ "$line" != *"\"$own\""* ]] || mine=1
+      for pid in $(grep -o 'pid=[0-9]*' <<<"$line" | cut -d= -f2); do
+        if tr '\0' ' ' 2>/dev/null <"$R/proc/$pid/cmdline" | grep -qF -- "$own"; then mine=1; fi
+      done
+    fi
+    [[ -n "$mine" ]] || printf '%s\n' "$line"
+  done < <(ss -H "$scan" "sport = :$2" 2>/dev/null || true)
+}
+
+check_tunnel_listener_port(){ # check the host that accepts the tunnel before BackPack reports a vague bind error
+  local transport="$1" port="$2" proto listeners
+  for proto in $(tunnel_protos "$transport"); do
+    listeners="$(foreign_listeners "$proto" "$port" /etc/backpack/openx.toml)"
+    [[ -z "$listeners" ]] || die "Tunnel port $port/$proto is already used by another listener: ${listeners//$'\n'/; }. Choose a free tunnel port."
+  done
+}
+
+tunnel_uses(){ # tunnel_uses PROTO PORT: does the relay accept the tunnel on it?
+  [[ "$MODE" == reverse && "$2" == "$TUNNEL_PORT" && " $(tunnel_protos "$TRANSPORT") " == *" $1 "* ]]
+}
+
+vpn_port_problem(){ # vpn_port_problem PROTO PORT: prints why OpenVPN cannot use it
+  local proto="$1" port="$2"
+  if [[ "$proto" == tcp ]]; then
+    case "$port" in
+      22) echo "it is the SSH port" ; return ;;
+      80) echo "TCP 80 is needed for the certificate" ; return ;;
+      "$HTTPS_PORT") echo "it is the panel HTTPS port" ; return ;;
+      "${OPENX_API_PORT:-8765}") echo "it is the panel API port" ; return ;;
+      7505) echo "it is the OpenVPN management port" ; return ;;
+    esac
+  fi
+  if tunnel_uses "$proto" "$port"; then echo "the BackPack tunnel listens on it"; return; fi
+  [[ -z "$(foreign_listeners "$proto" "$port" openvpn)" ]] || echo "another program is listening on it"
+}
+
+# Decide (new server) or read (existing server) the OpenVPN endpoint before anything is installed.
+plan_vpn_endpoint(){
+  local conf="$R/etc/openvpn/server/server.conf" proto default="" p problem
+  if [[ -f "$conf" ]]; then
+    [[ -x "$R/etc/openvpn/server/easy-rsa/easyrsa" ]] \
+      || die "This OpenVPN server was not set up by the supported installer (Easy-RSA is missing). Nothing was changed."
+    if grep -qE '^management[[:space:]]' "$conf" && ! grep -qE '^management[[:space:]]+127\.0\.0\.1[[:space:]]' "$conf"; then
+      die "OpenVPN management must listen on 127.0.0.1 only. Nothing was changed."
+    fi
+    read_openvpn_settings
+    VPN_PROTO="$LOCAL_VPN_PROTO" VPN_PORT="$LOCAL_VPN_PORT"
+  else
+    ask VPN_PROTO "OpenVPN protocol (udp or tcp)" udp
+    case "$VPN_PROTO" in 1|udp) VPN_PROTO=udp ;; 2|tcp) VPN_PROTO=tcp ;; *) die "OpenVPN protocol must be udp or tcp." ;; esac
+    for p in 1194 1195 1196 1197 2194 3194; do
+      if [[ -z "$(vpn_port_problem "$VPN_PROTO" "$p")" ]]; then default="$p"; break; fi
+    done
+    ask VPN_PORT "OpenVPN port" "$default"
+    valid_port "$VPN_PORT" || die "Invalid OpenVPN port."
+    VPN_PORT=$((10#$VPN_PORT))
+  fi
+  problem="$(vpn_port_problem "$VPN_PROTO" "$VPN_PORT")"
+  [[ -z "$problem" ]] || die "OpenVPN cannot use $VPN_PROTO/$VPN_PORT: $problem. Nothing was changed."
+}
+
+ensure_probe_port(){ # ensure_probe_port FIELD OWN [AVOID]: move a private probe port off a busy one
+  local field="$1" own="$2" avoid="${3:-0}" port protos=tcp try p
+  [[ "$TRANSPORT" != udp ]] || protos=udp
+  [[ "$field" != probe_port ]] || protos="tcp udp" # the responder binds both
+  for try in {1..20}; do
+    port="$(py pairing.py get "$field" <<<"$SPEC")"
+    if [[ "$port" != "$avoid" ]] && [[ -z "$(for p in $protos; do foreign_listeners "$p" "$port" "$own"; done)" ]]; then return 0; fi
+    SPEC="$(py pairing.py repick "$field" "$avoid" <<<"$SPEC")" || die "Could not choose a health probe port."
+  done
+  die "No free private port for the tunnel health probe."
+}
+
+ask_https_port(){ # 443, unless the forwarded services, the tunnel or OpenVPN need it
+  local default p taken="" conf="$R/etc/openvpn/server/server.conf"
+  default="$(state_get HTTPS_PORT)"
+  if [[ -f "$conf" ]] && grep -qE '^proto[[:space:]]+tcp' "$conf"; then taken="$(awk '$1=="port" {print $2; exit}' "$conf")"; fi
   if [[ -z "$default" ]]; then
     for p in 443 8443 2443 9443 10443; do
-      if ! forwards_port "$p" && ! [[ ",$PORTS," == *"=$p,"* ]]; then default="$p"; break; fi
+      if ! forwards_port "$p" && ! [[ ",$PORTS," == *"=$p,"* ]] && ! tunnel_uses tcp "$p" && [[ "$p" != "$taken" ]]; then default="$p"; break; fi
     done
   fi
   ask HTTPS_PORT "HTTPS port of this server's website" "$default"
   valid_port "$HTTPS_PORT" || die "Invalid port."
   [[ "$HTTPS_PORT" != 80 ]] || die "HTTPS cannot use TCP port 80; HTTP-01 needs it for domain validation."
+  [[ "$HTTPS_PORT" != 22 && "$HTTPS_PORT" != "${OPENX_API_PORT:-8765}" && "$HTTPS_PORT" != 7505 ]] \
+    || die "HTTPS port $HTTPS_PORT is reserved (SSH, panel API or OpenVPN management)."
 }
 
 require_free_web_port(){ # a reload does not report a failed bind, so check first
@@ -58,13 +146,11 @@ require_free_web_port(){ # a reload does not report a failed bind, so check firs
   done
 }
 
-fw_tunnel_port(){ # fw_tunnel_port PEER_IP
-  local proto=tcp
-  case "$TRANSPORT" in
-    udp|kcp|quic) proto=udp ;;
-    xdi) return 0 ;; # ICMP: BackPack manages its own rule
-  esac
-  fw_allow from "$1" to any port "$TUNNEL_PORT" proto "$proto"
+fw_tunnel_port(){ # fw_tunnel_port PEER_IP   (xdi is ICMP: BackPack manages its own rule)
+  local proto
+  for proto in $(tunnel_protos "$TRANSPORT"); do
+    fw_allow from "$1" to any port "$TUNNEL_PORT" proto "$proto"
+  done
 }
 
 save_state(){

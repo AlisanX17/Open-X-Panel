@@ -236,6 +236,25 @@ def op_create(name):
     return {"ok": True}
 
 
+def client_profile(common):
+    """Force remote/proto/port to match the server.conf of the OpenVPN instance this agent manages."""
+    try:
+        with open(os.path.join(OVPN_DIR, "server.conf"), encoding="utf-8") as f:
+            server = {w[0]: w[1] for w in (line.split() for line in f) if len(w) > 1 and w[0] in ("port", "proto")}
+        port = int(server.get("port", "1194"))
+    except (OSError, ValueError):
+        raise AgentError("خواندن تنظیمات OpenVPN سرور ممکن نیست", 500)
+    proto = "tcp-client" if server.get("proto", "udp").startswith("tcp") else "udp"
+    lines = common.splitlines()
+    host = os.environ.get("OPENX_PUBLIC_IP", "").strip()
+    if not host:
+        host = next((w[1] for w in (line.split() for line in lines) if len(w) > 1 and w[0] == "remote"), "")
+    if not host or not 1 <= port <= 65535:
+        raise AgentError("آدرس یا پورت سرور OpenVPN مشخص نیست", 500)
+    kept = [line for line in lines if line.split()[:1] not in (["remote"], ["proto"])]
+    return "\n".join(kept + [f"proto {proto}", f"remote {host} {port}"])
+
+
 def op_ovpn(name):
     check_name(name)
     if not client_exists(name):
@@ -249,7 +268,7 @@ def op_ovpn(name):
         i = text.find(marker)
         return text[i:] if i >= 0 else text
 
-    common = read(OVPN_DIR, "client-common.txt").rstrip("\n")
+    common = client_profile(read(OVPN_DIR, "client-common.txt"))
     ca = read(pki("ca.crt")).strip()
     cert = after(read(pki("issued", name + ".crt")), "-----BEGIN CERTIFICATE-----").strip()
     key = read(pki("private", name + ".key")).strip()
