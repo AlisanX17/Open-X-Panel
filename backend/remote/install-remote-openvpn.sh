@@ -82,7 +82,14 @@ echo "OPENX_SELECTED_PORT=$PORT"
 echo "OPENX_SELECTED_MGMT_PORT=$MGMT_PORT"
 
 CREATED=1
-install -d -m 700 "$OVPN_DIR"
+# Run OpenVPN as a dedicated unprivileged account; do not ask OpenVPN to
+# change uid/gid itself after startup.
+if ! getent group openvpn >/dev/null; then groupadd --system openvpn; fi
+if ! getent passwd openvpn >/dev/null; then
+  useradd --system --gid openvpn --home-dir /nonexistent --shell /usr/sbin/nologin openvpn
+fi
+install -d -o root -g openvpn -m 750 "$OVPN_DIR"
+install -d -o openvpn -g openvpn -m 750 "$STATE_DIR"
 install -d -m 755 "$STATE_DIR/run" "$AGENT_HOME"
 install -m 755 "$STAGE_DIR/openx-agent.py" "$AGENT_HOME/openx-agent.py"
 install -m 755 "$STAGE_DIR/remote-rpc.py" "$AGENT_HOME/remote-rpc.py"
@@ -98,7 +105,18 @@ openvpn --genkey secret "$OVPN_DIR/tc.key"
 cp "$EASYRSA_DIR/pki/crl.pem" "$OVPN_DIR/crl.pem"
 chmod 644 "$OVPN_DIR/crl.pem"
 printf '%s\n' "$(openssl rand -hex 32)" > "$MGMT_PW"
-chmod 600 "$MGMT_PW"
+chmod 640 "$MGMT_PW"
+
+# Grant only the OpenVPN service account read/traverse access to its runtime
+# material. The Easy-RSA CA private key remains root-only.
+chgrp -R openvpn "$EASYRSA_DIR"
+find "$EASYRSA_DIR" -type d -exec chmod 750 {} +
+chmod 640 "$EASYRSA_DIR/pki/ca.crt" \
+  "$EASYRSA_DIR/pki/issued/server.crt" \
+  "$EASYRSA_DIR/pki/dh.pem" \
+  "$EASYRSA_DIR/pki/private/server.key"
+chgrp openvpn "$OVPN_DIR/tc.key" "$OVPN_DIR/crl.pem" "$MGMT_PW"
+chmod 640 "$OVPN_DIR/tc.key" "$OVPN_DIR/crl.pem" "$MGMT_PW"
 
 CLIENT_PROTO="$PROTO"
 SERVER_PROTO="$PROTO"
@@ -135,15 +153,15 @@ crl-verify ${OVPN_DIR}/crl.pem
 keepalive 10 120
 persist-key
 persist-tun
-user nobody
-group nogroup
 management 127.0.0.1 ${MGMT_PORT} ${MGMT_PW}
 client-config-dir ${OVPN_DIR}/ccd
 status ${STATE_DIR}/status.log
 verb 3
 EOF
 install -d -m 755 "$OVPN_DIR/ccd"
-chmod 600 "$OVPN_DIR/server.conf"
+chgrp openvpn "$OVPN_DIR/server.conf" "$OVPN_DIR/ccd"
+chmod 640 "$OVPN_DIR/server.conf"
+chmod 750 "$OVPN_DIR/ccd"
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-openx-remote-vpn.conf
 # Insert our own copies even if identical rules pre-exist; the uninstaller removes
@@ -159,15 +177,15 @@ After=network-online.target
 Wants=network-online.target
 [Service]
 Type=simple
+User=openvpn
+Group=openvpn
 ExecStart=/usr/sbin/openvpn --config ${OVPN_DIR}/server.conf
 Restart=on-failure
 RestartSec=3
-# OpenVPN starts as root, drops to nobody:nogroup, then retains CAP_NET_ADMIN.
-# SETUID/SETGID perform the identity drop; SETPCAP allows OpenVPN to adjust
-# its capability sets during that transition. The bounding and ambient sets
-# must both provide these capabilities at startup.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP
-AmbientCapabilities=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP
+# OpenVPN starts unprivileged and receives only the network capability
+# required to configure its TUN interface and routes.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
