@@ -1,8 +1,6 @@
 # Open X Panel · 1.0.0
 
-<p align="center">
-  <img src="docs/assets/open-x-panel-hero.svg?v=network-route-2" alt="Open X Panel — مدیریت متمرکز OpenVPN" width="100%">
-</p>
+![Open X Panel — مدیریت متمرکز OpenVPN](https://raw.githubusercontent.com/AlisanX17/Open-X-Panel/main/docs/assets/open-x-panel-hero.svg?rev=network-route-3)
 
 <p align="center"><strong>مدیریت متمرکز سرویس‌های OpenVPN، نودها و تونل‌های چندسروری</strong><br>رابط فارسی و نصب بومی برای سرورهای Ubuntu</p>
 
